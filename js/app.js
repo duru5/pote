@@ -4,6 +4,7 @@ import { S, update, today, uid } from './store.js';
 import * as ai from './ai.js';
 import { speak, stopSpeaking, canListen, listen, similarity, diffWords, frVoices } from './speech.js';
 import { VAPID_PUBLIC } from './config.js';
+import { GUIDE } from './guide.js';
 
 const app = document.getElementById('app');
 const tabs = document.getElementById('tabs');
@@ -55,6 +56,11 @@ function ring(score, size = 64) {
   return `<svg class="score-ring" viewBox="0 0 64 64" width="${size}" height="${size}"><circle cx="32" cy="32" r="${r}" fill="none" stroke="#EFE6D8" stroke-width="7"/><circle cx="32" cy="32" r="${r}" fill="none" stroke="${col}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${c * v / 100} ${c}" transform="rotate(-90 32 32)"/><text x="32" y="37" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-size="17" font-weight="700" fill="#25304B">${v}</text></svg>`;
 }
 
+// iOS only lets a page speak after a user gesture: unlock speech on the first touch.
+const unlockSpeech = () => { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {} document.removeEventListener('touchend', unlockSpeech); document.removeEventListener('click', unlockSpeech); };
+document.addEventListener('touchend', unlockSpeech); document.addEventListener('click', unlockSpeech);
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type === 'nav' && e.data.hash) location.hash = e.data.hash; });
+
 // global tap-to-speak
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-say]');
@@ -87,6 +93,7 @@ function viewHome() {
       <button class="time t5" data-go="#/session/5"><b>5</b><span>min · tranquille</span></button>
       <button class="time t10" data-go="#/session/10"><b>10</b><span>min · motivé</span></button>
     </div>
+    ${statusBanners().replaceAll('margin:14px 0 0', 'margin:0 0 14px')}
 
     <div class="card tint-peche">
       <div class="row between"><span class="tiny">Mot du jour</span>${regChip(w.reg)}</div>
@@ -109,6 +116,7 @@ function viewHome() {
       <div class="week">${week.map((x, i) => `<div class="d">${'DLMMJVS'[x.d.getDay()]}<div class="dot ${x.n ? 'l' + Math.min(3, Math.ceil(x.n / 4)) : ''} ${i === 6 ? 'today' : ''}">${x.n || ''}</div></div>`).join('')}</div>
       <p class="small muted" style="margin:10px 0 0">Pas de série à tenir. Reviens quand t'as 2 minutes.</p>
     </div>
+    ${S().flags?.guideSeen ? '' : `<div class="card tint-lavande"><b>Nouveau ici ? 👋</b><p class="small" style="margin:4px 0 10px">2 minutes pour comprendre comment tirer le max de Pote.</p><a class="btn small" href="#/guide">Lire le guide</a></div>`}
     ${ai.hasKey() ? '' : `<div class="card tint-sauge"><b>Branche ton pote</b><p class="small" style="margin:4px 0 10px">Les cartes, l'écoute et les lectures marchent déjà. Pour les corrections, le journal et les conversations, ajoute une clé API Claude.</p><a class="btn small" href="#/settings">Réglages</a></div>`}
   `, 'home');
   $$('[data-go]').forEach(b => b.onclick = () => location.hash = b.dataset.go);
@@ -244,7 +252,7 @@ const DRILLS = {
       <button class="btn ghost small" id="hint" style="align-self:flex-start;padding-left:0">Un indice ?</button>
       <textarea id="ans" placeholder="En français… (même approximatif)" style="min-height:90px"></textarea>
       <div id="fb"></div>
-      <div class="next-bar"><button class="btn block" id="go">${ai.hasKey() ? 'Vérifier avec Pote' : 'Voir la réponse'}</button></div>`;
+      <div class="next-bar"><button class="btn block" id="go">${ai.hasKey() && ai.online() ? 'Vérifier avec Pote' : 'Voir la réponse'}</button></div>`;
     $('#hint', el).onclick = e => { e.target.outerHTML = `<p class="small muted">💡 ${esc(x.hint)}</p>`; };
     let stage = 0, ok = false;
     const selfRate = () => {
@@ -256,7 +264,7 @@ const DRILLS = {
     $('#go', el).onclick = async () => {
       if (stage === 2) return next(ok);
       const a = $('#ans', el).value.trim();
-      if (!ai.hasKey() || !a) return selfRate();
+      if (!ai.hasKey() || !a || !ai.online()) return selfRate();
       stage = 1; const btn = $('#go', el); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Pote réfléchit…';
       try {
         const r = await ai.checkAnswer(x.en, a, x.models);
@@ -286,7 +294,8 @@ const DRILLS = {
     $('#go', el).onclick = () => {
       if (done) return next(ok);
       const a = $('#ans', el).value.trim();
-      ok = similarity(m.fixed, a) >= 0.85; done = true;
+      const toFix = similarity(m.fixed, a), toOrig = similarity(m.original, a);
+      ok = toFix >= 0.85 && toFix > toOrig; done = true;
       st.mistakeFixed(m.id, ok);
       $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'mid'}"><b>${ok ? 'Bien vu !' : 'On y est presque.'}</b><div class="row"><div class="natural" style="flex:1">${esc(m.fixed)}</div>${speakBtn(m.fixed)}</div><div class="small">${esc(m.why)}</div></div>`;
       $('#go', el).textContent = 'Suivant';
@@ -359,7 +368,7 @@ function viewJournal() {
       <div id="answer"></div>
     </div>
     ${s.journal.length ? `<div class="section-title"><h2>Tes brouillons</h2><span class="small muted">${s.journal.length}</span></div>
-    <div class="card" style="padding:4px 14px">${s.journal.slice(0, 30).map(j => `<div class="list-row" data-go="#/journal/${j.id}"><div class="ico" style="background:var(--rose)">${j.result ? Math.round(j.result.score) : '…'}</div><div class="meta"><b>${esc(j.text.slice(0, 48))}${j.text.length > 48 ? '…' : ''}</b><span>${new Date(j.date).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}${j.result ? ' · ' + esc(j.result.level) : ''}</span></div></div>`).join('')}</div>` : ''}
+    <div class="card" style="padding:4px 14px">${s.journal.slice(0, 30).map(j => `<div class="list-row" data-go="#/journal/${j.id}"><div class="ico" style="background:${j.result ? 'var(--rose)' : 'var(--beurre)'}">${j.result ? Math.round(j.result.score) : '⏳'}</div><div class="meta"><b>${esc(j.text.slice(0, 48))}${j.text.length > 48 ? '…' : ''}</b><span>${new Date(j.date).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })}${j.result ? ' · ' + esc(j.result.level) : ' · en attente de connexion'}</span></div></div>`).join('')}</div>` : ''}
   `, 'journal');
   let mode = 'fix';
   $('#txt').oninput = e => sessionStorage.setItem('draft', e.target.value);
@@ -373,6 +382,12 @@ function viewJournal() {
     const text = $('#txt').value.trim();
     if (text.length < 3) return toast('Écris quelque chose d\'abord !');
     if (!ai.hasKey()) { $('#send').insertAdjacentHTML('afterend', errorCard(new Error('NO_KEY'))); return; }
+    const queue = () => {
+      update(s => s.journal.unshift({ id: uid(), date: Date.now(), text, mode, result: null, pending: true }));
+      sessionStorage.removeItem('draft'); st.tick(2);
+      toast('Sauvé ✈️ Pote corrige dès que t\'es en ligne'); viewJournal();
+    };
+    if (!ai.online()) return queue();
     const b = $('#send'); b.disabled = true; b.innerHTML = '<span class="spinner"></span> Pote lit ton brouillon…';
     try {
       const result = await ai.gradeJournal(text, mode);
@@ -382,7 +397,10 @@ function viewJournal() {
       st.tick(2);
       sessionStorage.removeItem('draft');
       location.hash = `#/journal/${id}`;
-    } catch (e) { b.disabled = false; b.textContent = 'Envoyer à Pote'; b.insertAdjacentHTML('afterend', errorCard(e)); }
+    } catch (e) {
+      if (e.code === 'OFFLINE') return queue();
+      b.disabled = false; b.textContent = 'Envoyer à Pote'; b.insertAdjacentHTML('afterend', errorCard(e));
+    }
   };
   const askIt = async () => {
     const q = $('#q').value.trim(); if (!q) return;
@@ -397,6 +415,14 @@ function viewJournal() {
 function viewJournalEntry(id) {
   const j = S().journal.find(x => x.id === id);
   if (!j) return viewJournal();
+  if (!j.result) {
+    render(`${topBar('Brouillon', '#/journal')}<div class="card"><p style="white-space:pre-wrap;margin:0">${esc(j.text)}</p></div>
+      <div class="card tint-beurre"><b>⏳ En attente</b><p class="small" style="margin:4px 0 10px">Pote corrigera ce brouillon automatiquement dès que t'auras du réseau.</p>
+      <button class="btn small" id="now" ${ai.online() ? '' : 'disabled'}>Corriger maintenant</button> <button class="btn small soft" id="del">Supprimer</button></div>`, 'journal');
+    $('#now').onclick = async () => { $('#now').disabled = true; await processQueue(true); const k = S().journal.find(x => x.id === id); if (k?.result) viewJournalEntry(id); else { $('#now').disabled = false; } };
+    $('#del').onclick = () => { update(s => { s.journal = s.journal.filter(x => x.id !== id); }); location.hash = '#/journal'; };
+    return;
+  }
   const r = j.result;
   const versions = `
     <div class="version v-natural"><div class="row between"><span class="lab">Naturel (à l'oral)</span>${speakBtn(r.versions.natural)}</div><div class="txt">${esc(r.versions.natural)}</div></div>
@@ -493,12 +519,13 @@ function viewRead(id) {
   const gloss = (r.gloss || []).filter(g => g && g[0]).sort((a, b) => b[0].length - a[0].length);
   const mark = html => {
     // highlight glossary words (first occurrence per paragraph), only outside tags
-    let out = html;
+    // placeholders keep later (shorter) terms from matching inside earlier highlights
+    let out = html; const slots = [];
     for (const [w, en] of gloss) {
-      const re = new RegExp(`(^|[^\\p{L}>])(${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?=[^\\p{L}]|$)`, 'u');
-      out = out.replace(re, (m, pre, word) => `${pre}<span class="gl" data-gl="${esc(en)}">${word}</span>`);
+      const re = new RegExp(`(^|[^\\p{L}>\\u0001])(${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?=[^\\p{L}\\u0001]|$)`, 'iu');
+      out = out.replace(re, (m, pre, word) => { slots.push(`<span class="gl" data-gl="${esc(en)}">${word}</span>`); return `${pre}\u0001${slots.length - 1}\u0001`; });
     }
-    return out;
+    return out.replace(/\u0001(\d+)\u0001/g, (m, i) => slots[+i]);
   };
   render(`
     ${topBar(esc(r.title), '#/lessons#reads')}
@@ -586,6 +613,7 @@ function viewConvo(id) {
   render(`
     ${topBar(esc(sc.title), '#/lessons#convos')}
     <div class="card tint-lavande flat" style="margin-top:-6px"><div class="small"><b>Ton objectif :</b> ${esc(sc.goal)}</div><div class="small muted" style="margin-top:4px">Écris comme tu peux, même en mélangeant. Touche « EN » pour traduire.</div></div>
+    ${ai.online() ? '' : `<div class="card tint-beurre flat"><b>✈️ Hors ligne</b><p class="small" style="margin:4px 0 0">Les conversations ont besoin d'internet. En attendant : lis <a href="#/read/r4">le groupe WhatsApp</a>, fais une session de 5 min, ou écris un brouillon (corrigé à l'atterrissage).</p></div>`}
     <div class="chat" id="chat"></div>
     <div class="composer"><div class="inner">
       <div class="sug" id="sug"></div>
@@ -713,18 +741,18 @@ function viewBilan() {
   const grade = async () => {
     render(`${topBar('Le Bilan', '#/me')}${loading('Pote calcule ton niveau…')}`, null);
     const objective = { listening: pct(R.listen), vocab: pct(R.vocab), comprehension: Math.round(R.read.correct / R.read.total * 100) };
-    let b = { date: Date.now(), scores: { ...objective, production: null }, cefr: '—', summary: 'Parties automatiques seulement (pas de clé API).', top: [], focus: [], items: [] };
+    let b = { date: Date.now(), scores: { ...objective, production: null }, cefr: '—', summary: '', top: [], focus: [], items: [] };
     if (ai.hasKey()) {
       try {
-        const r = await ai.gradeBilan({
-          listening: { correct: R.listen.filter(x => x.ok).length, total: R.listen.length, detail: R.listen.map(x => `lvl${x.lvl}:${x.ok ? '✓' : '✗'}`).join(' ') },
-          vocab: { correct: R.vocab.filter(x => x.ok).length, total: R.vocab.length, detail: R.vocab.map(x => `${REGISTERS[x.reg].label}:${x.ok ? '✓' : '✗'}`).join(' ') },
-          reading: R.read, production: R.prod, free: R.free,
-        });
+        const r = await gradeBilanPayload({ production: R.prod, free: R.free, listen: R.listen, vocab: R.vocab, read: R.read });
         b = { date: Date.now(), ...r };
-        st.logMistakes(r.items.filter(x => !x.ok && x.answer).map(x => ({ original: x.answer, fixed: x.better, why: '', tag: 'autre' })), 'bilan');
-      } catch (e) { b.summary = 'Correction IA indisponible : ' + e.message; }
-    }
+      } catch (e) {
+        if (e.code === 'OFFLINE') {
+          b.summary = 'Écoute, vocab et lecture notés. Ta partie écrite sera corrigée dès que t\'as du réseau.';
+          b.pending = { production: R.prod, free: R.free, listen: R.listen, vocab: R.vocab, read: R.read };
+        } else b.summary = 'Correction IA indisponible : ' + e.message;
+      }
+    } else b.summary = 'Parties automatiques seulement (pas de clé API).';
     update(s => { s.bilans.unshift(b); });
     st.tick(5);
     location.hash = '#/bilan/0';
@@ -746,8 +774,10 @@ function viewBilanResult(idx) {
       <div class="row between" style="margin-top:4px"><h1>${esc(b.cefr)}</h1></div><p style="margin:8px 0 14px">${esc(b.summary)}</p>${bars(b.scores)}</div>
     ${b.top?.length ? `<div class="card"><b>Tes 3 points à travailler</b>${b.top.map(t => `<div class="fix"><b>${esc(t.issue)}</b><div class="small"><span class="o">${esc(t.example)}</span> → <span class="f">${esc(t.fix)}</span></div></div>`).join('')}</div>` : ''}
     ${b.focus?.length ? `<div class="card tint-sauge"><b>Cette semaine</b><ul style="padding-left:18px;margin:8px 0 0">${b.focus.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
+    ${b.pending ? `<div class="card tint-beurre"><b>⏳ Partie écrite en attente</b><p class="small" style="margin:4px 0 10px">Elle sera corrigée automatiquement dès que t'auras du réseau.</p><button class="btn small" id="gradenow" ${ai.online() ? '' : 'disabled'}>Corriger maintenant</button></div>` : ''}
     ${b.items?.length ? `<div class="card"><b>Tes réponses</b>${b.items.map(x => `<div class="fix"><div class="small muted">${esc(x.prompt)}</div><div>${x.ok ? '✓' : '✗'} ${esc(x.answer || '—')}</div><div class="f small">${esc(x.better)}</div></div>`).join('')}</div>` : ''}
   `, 'me');
+  const gn = $('#gradenow'); if (gn) gn.onclick = async () => { gn.disabled = true; gn.innerHTML = '<span class="spinner"></span>'; await processQueue(true); viewBilanResult(idx); };
 }
 
 // ================= ME
@@ -799,6 +829,7 @@ function viewSettings() {
       <p class="small muted" style="margin:4px 0 10px">Pour le journal, les corrections, les conversations et le bilan. Elle reste sur ce téléphone. Crée-la sur platform.claude.com → API Keys (pense à mettre une limite de dépense).</p>
       <input type="password" id="key" value="${esc(s.apiKey)}" placeholder="sk-ant-…" autocomplete="off">
       <div class="row" style="margin-top:10px;gap:8px"><button class="btn small" id="test">Tester</button><span id="testres" class="small"></span></div>
+      <label class="field" style="margin:14px 0 0"><span>Ta clé expire le… (je te préviens 5 jours avant)</span><input type="date" id="kexp" value="${esc(s.keyExpires)}"></label>
     </div>
     <div class="card">
       <b>Voix</b>
@@ -818,13 +849,15 @@ function viewSettings() {
       <p class="small muted" style="margin:4px 0 10px">Tout est stocké sur ce téléphone. Exporte de temps en temps pour une sauvegarde.</p>
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small soft" id="exp">Exporter</button><button class="btn small soft" id="imp">Importer</button><button class="btn small soft" id="reset" style="color:var(--framboise)">Tout effacer</button></div>
     </div>
+    <a class="btn block soft" href="#/guide" style="margin-bottom:14px">📘 Le guide de Pote</a>
     <p class="small muted" style="text-align:center">Pote · v${window.POTE_VERSION || ''}</p>
   `, null);
   const set = (k, v) => update(x => { x.settings[k] = v; });
   $('#name').onchange = e => set('name', e.target.value.trim());
   $('#about').onchange = e => set('about', e.target.value.trim());
   $('#slang').onchange = e => set('slangLevel', +e.target.value);
-  $('#key').onchange = e => set('apiKey', e.target.value.replace(/\s+/g, ''));
+  $('#key').onchange = e => { set('apiKey', e.target.value.replace(/\s+/g, '')); update(x => { delete x.flags.keyBad; delete x.flags.credits; delete x.flags.keyOk; }); };
+  $('#kexp').onchange = e => set('keyExpires', e.target.value);
   $('#voice').onchange = e => set('voice', e.target.value);
   $('#rate').oninput = e => { set('rate', +e.target.value); $('#ratev').textContent = e.target.value; };
   $('#test').onclick = async () => {
@@ -857,6 +890,66 @@ function b64ToU8(b64) {
   return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
 }
 
+// ================= GUIDE
+function viewGuide() {
+  update(s => { s.flags = { ...(s.flags || {}), guideSeen: Date.now() }; });
+  render(`${topBar('Le guide', '#/')}<div class="guide">${GUIDE}</div>
+    <div class="grid2" style="margin-bottom:10px"><a class="btn" href="#/session/2">2 min, go</a><a class="btn soft" href="#/journal">Écrire un brouillon</a></div>`, null);
+}
+
+// ================= STATUS, OFFLINE QUEUE
+function statusBanners() {
+  const s = S(), f = s.flags || {}, out = [];
+  const card = (tint, html) => `<div class="card ${tint} flat" style="margin:14px 0 0">${html}</div>`;
+  if (!ai.online()) out.push(card('tint-ciel', `<b>✈️ Mode hors ligne</b><p class="small" style="margin:4px 0 0">Sessions, cartes, écoute, lectures, argot et grammaire marchent. Tes brouillons sont gardés et corrigés à l'atterrissage.</p>`));
+  if (s.settings.apiKey) {
+    const d = st.daysUntil(s.settings.keyExpires);
+    if (f.keyBad) out.push(card('tint-rose', `<b>🔑 Ta clé API ne marche plus</b><p class="small" style="margin:4px 0 10px">Elle a sûrement expiré. Crée une nouvelle clé sur platform.claude.com et colle-la dans Réglages.</p><a class="btn small" href="#/settings">Réglages</a>`));
+    else if (d !== null && d < 0) out.push(card('tint-rose', `<b>🔑 Ta clé API a expiré</b><p class="small" style="margin:4px 0 10px">Crée une nouvelle clé sur platform.claude.com, colle-la dans Réglages et mets à jour la date.</p><a class="btn small" href="#/settings">Réglages</a>`));
+    else if (d !== null && d <= 5) out.push(card('tint-beurre', `<b>🔑 Ta clé API expire ${d === 0 ? 'aujourd\'hui' : d === 1 ? 'demain' : `dans ${d} jours`}</b><p class="small" style="margin:4px 0 10px">Pense à en créer une nouvelle sur platform.claude.com.</p><a class="btn small soft" href="#/settings">Réglages</a>`));
+    else if (!s.settings.keyExpires) out.push(card('', `<div class="row between"><span class="small">🔑 Quand expire ta clé API ? Je te préviendrai.</span><a class="btn small soft" href="#/settings">Ajouter</a></div>`));
+    if (f.credits) out.push(card('tint-rose', `<b>💳 Plus de crédits API</b><p class="small" style="margin:4px 0 0">Recharge sur platform.claude.com → Billing (ou monte ta limite de dépense). Tout ce qui n'utilise pas Claude marche encore.</p>`));
+  }
+  const pend = s.journal.filter(j => !j.result).length + s.bilans.filter(b => b.pending).length;
+  if (pend) out.push(card('', `<span class="small">⏳ ${pend} correction${pend > 1 ? 's' : ''} en attente${ai.online() ? '…' : ' de réseau'}</span>`));
+  return out.join('');
+}
+
+async function gradeBilanPayload(P) {
+  const r = await ai.gradeBilan({
+    listening: { correct: P.listen.filter(x => x.ok).length, total: P.listen.length, detail: P.listen.map(x => `lvl${x.lvl}:${x.ok ? '✓' : '✗'}`).join(' ') },
+    vocab: { correct: P.vocab.filter(x => x.ok).length, total: P.vocab.length, detail: P.vocab.map(x => `${REGISTERS[x.reg].label}:${x.ok ? '✓' : '✗'}`).join(' ') },
+    reading: P.read, production: P.production, free: P.free,
+  });
+  st.logMistakes(r.items.filter(x => !x.ok && x.answer).map(x => ({ original: x.answer, fixed: x.better, why: '', tag: 'autre' })), 'bilan');
+  return r;
+}
+
+// Grades journal entries and check-ins that were saved while offline.
+let queueBusy = false;
+async function processQueue(loud = false) {
+  if (queueBusy || !ai.online() || !ai.hasKey()) return;
+  queueBusy = true;
+  let done = 0;
+  try {
+    for (const j of S().journal.filter(x => !x.result)) {
+      try {
+        const result = await ai.gradeJournal(j.text, j.mode || 'fix');
+        update(s => { const k = s.journal.find(x => x.id === j.id); if (k) { k.result = result; delete k.pending; } });
+        st.logMistakes(result.corrections, 'journal'); done++;
+      } catch (e) { if (loud) toast(e.message); break; }
+    }
+    for (const b of S().bilans.filter(x => x.pending)) {
+      try {
+        const r = await gradeBilanPayload(b.pending);
+        update(s => { const k = s.bilans.find(x => x.date === b.date); if (k) { Object.assign(k, r); delete k.pending; } });
+        done++;
+      } catch (e) { if (loud) toast(e.message); break; }
+    }
+  } finally { queueBusy = false; }
+  if (done) { toast(`✓ ${done} correction${done > 1 ? 's' : ''} prête${done > 1 ? 's' : ''}`); if (/^(#\/?|#\/journal)?$/.test(location.hash)) route(); }
+}
+
 // ================= ROUTER
 function route() {
   const h = location.hash.replace(/^#\/?/, '');
@@ -875,11 +968,16 @@ function route() {
     case 'bilan': return b !== undefined ? viewBilanResult(b) : viewBilan();
     case 'me': return viewMe();
     case 'settings': return viewSettings();
+    case 'guide': return viewGuide();
     default: return viewHome();
   }
 }
 window.addEventListener('hashchange', route);
+const refreshHome = () => { if (!location.hash || location.hash === '#/') viewHome(); };
+window.addEventListener('online', () => { refreshHome(); processQueue(); });
+window.addEventListener('offline', refreshHome);
 route();
+setTimeout(() => processQueue(), 1500);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('./sw.js').catch(e => console.warn('sw', e));

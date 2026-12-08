@@ -4,7 +4,9 @@ const KEY = 'pote.v1';
 const DAY = 86400000;
 
 const fresh = () => ({
-  settings: { apiKey: '', name: '', about: '', voice: '', rate: 0.95, slangLevel: 5 },
+  settings: { apiKey: '', name: '', about: '', voice: '', rate: 0.95, slangLevel: 5, keyExpires: '' },
+  flags: {},        // keyOk, keyBad, credits: timestamps; guideSeen
+  pendingBilan: null,
   cards: {},        // id -> {id, fr, en, ex, exEn, note, reg, src, due, ivl, ease, reps, lapses, added}
   mistakes: [],     // {id, date, original, fixed, why, tag, hits, fixedCount}
   journal: [],      // {id, date, text, result}
@@ -49,7 +51,7 @@ export function addCard(item, src = 'slang') {
   if (state.cards[item.id]) return false;
   update(s => {
     s.cards[item.id] = { id: item.id, fr: item.fr, en: item.en, ex: item.ex || '', exEn: item.exEn || '', note: item.note || '', reg: item.reg || 1, src,
-      due: Date.now(), ivl: 0, ease: 2.4, reps: 0, lapses: 0, added: Date.now() };
+      due: Date.now() + 6 * 3600000, ivl: 0, ease: 2.4, reps: 0, lapses: 0, added: Date.now() };
   });
   return true;
 }
@@ -103,4 +105,9 @@ export function bilanDue() {
   const last = state.bilans[0];
   if (!last) return true; // first one any time
   return Date.now() - last.date > 6 * DAY;
+}
+
+export function daysUntil(dateStr) {
+  if (!dateStr) return null;
+  return Math.round((Date.parse(dateStr) - Date.parse(today())) / 86400000); // 0 = expires today
 }

@@ -13,12 +13,14 @@ A pocket French tutor that talks like a friend. Mini-lessons of 2–10 minutes, 
 | **Leçons** | 7 role-play conversations (café, house party, first date, roommate, PSG at the bar, pharmacy, work small talk) with live corrections and a debrief. 5 readings with tap-to-translate glossaries and quizzes, plus AI-generated stories on demand. Packs: essential phrases, slang and verlan, swear words with register labels. 10 pocket grammar cards. |
 | **Moi** | Weekly check-in (*Le Bilan*): adaptive listening, vocab, reading, translation and free writing, scored by area with a CEFR estimate, top 3 issues and focus for the week. Your recurring mistake types and deck stats. |
 
+Works offline: sessions, cards, listening, readings, slang packs and grammar run with no connection; journal entries and the weekly check-in's written part are queued and graded when you're back online. The app warns you before your API key expires and if your credits run out. An in-app guide (Réglages → Le guide) explains how to get the most out of it. Ideas for what's next: [ROADMAP.md](ROADMAP.md).
+
 Every mistake you make (journal, drills, conversations, check-ins) goes into a local error profile. It feeds the "Corrige-toi" drills and is sent to Claude so feedback is personalised.
 
 ## Tech
 
 - Plain HTML, CSS and JavaScript modules. No build step. Installable PWA with an offline cache (`sw.js`).
-- Claude API (`claude-opus-5-5`) through the Anthropic TypeScript SDK, loaded from esm.sh. Structured JSON outputs for grading. The API key is entered in the app and stored only on the device.
+- Claude API (`claude-opus-5-5`) through the official Anthropic TypeScript SDK, bundled in `vendor/` (rebuilt with esbuild from `@anthropic-ai/sdk`). Structured JSON outputs for grading. The API key is entered in the app and stored only on the device.
 - iOS text-to-speech for audio. Web Speech recognition for the "Répète" drill when available.
 - Push reminders: Web Push from a scheduled GitHub Action (`.github/workflows/nudge.yml`).
 - All progress lives in `localStorage` on the phone. Export and import are in Réglages.
@@ -28,6 +30,7 @@ Every mistake you make (journal, drills, conversations, check-ins) goes into a l
 ```
 index.html, styles.css, sw.js, manifest.webmanifest
 js/app.js        screens and routing
+js/guide.js      the in-app guide
 js/content.js    phrases, slang, grammar, readings, scenarios, prompts
 js/ai.js         Claude prompts and JSON schemas
 js/store.js      local state, spaced repetition, error profile

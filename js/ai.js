@@ -2,16 +2,21 @@
 // The SDK (official @anthropic-ai/sdk 1.18.0, bundled into vendor/) loads lazily.
 const SDK_URL = '../vendor/anthropic-sdk.mjs';
 let Anthropic = null;
-import { S, topTags, openMistakes } from './store.js';
+import { S, update, topTags, openMistakes } from './store.js';
 
 const MODEL = 'claude-opus-5-5';
 let client = null, clientKey = '';
 
 export const hasKey = () => !!S().settings.apiKey;
+export const online = () => navigator.onLine !== false;
+// Errors callers can branch on: e.code = 'OFFLINE' | 'NO_KEY' | 'KEY' | 'CREDITS'
+const err = (msg, code) => Object.assign(new Error(msg), { code });
+const flag = (k, v) => update(s => { s.flags = s.flags || {}; if (v === null) delete s.flags[k]; else s.flags[k] = v; });
 
 async function getClient() {
   const key = S().settings.apiKey;
-  if (!key) throw new Error('NO_KEY');
+  if (!key) throw err('NO_KEY', 'NO_KEY');
+  if (!online()) throw err('Pas de connexion. T\'es hors ligne ?', 'OFFLINE');
   if (!/^sk-ant-[\x21-\x7e]+$/.test(key)) throw new Error(`Cette clé n'a pas l'air bonne : elle doit commencer par « sk-ant- » et faire ~100 caractères (la tienne en fait ${key.length}). Recopie-la en entier depuis platform.claude.com.`);
   if (!Anthropic) {
     try { Anthropic = (await import(SDK_URL)).default; }
@@ -60,21 +65,32 @@ async function ask({ system, messages, schema, effort = 'low', max_tokens = 8000
     res = await c.beta.messages.create(body);
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
+      const workedBefore = !!S().flags?.keyOk;
+      flag('keyBad', Date.now());
+      if (workedBefore && e.status === 401) throw err('Ta clé API ne marche plus : elle a sûrement expiré ou été supprimée. Crée une nouvelle clé sur platform.claude.com et colle-la dans Réglages.', 'KEY');
       const key = S().settings.apiKey, kind = (key.match(/^sk-ant-[a-z]+\d*/) || ['?'])[0];
       const hint = kind.startsWith('sk-ant-api') ? 'Clé révoquée, mal copiée, ou dans un autre workspace ?'
         : kind.startsWith('sk-ant-oat') ? 'Ça, c\'est un jeton de connexion Claude Code, pas une clé API. Crée une clé dans platform.claude.com → API Keys.'
         : kind.startsWith('sk-ant-admin') ? 'Ça, c\'est une clé Admin. Il faut une clé API normale (platform.claude.com → API Keys).'
         : 'Il faut une clé API normale qui commence par « sk-ant-api ».';
-      throw new Error(`Clé API refusée (${e.status}). Ta clé : ${kind}…, ${key.length} caractères. ${hint} [${e.error?.error?.message || e.message}]`);
+      throw err(`Clé API refusée (${e.status}). Ta clé : ${kind}…, ${key.length} caractères. ${hint} [${e.error?.error?.message || e.message}]`, 'KEY');
+    }
+    const apiMsg = String(e.error?.error?.message || e.message || '');
+    if (e instanceof Anthropic.APIError && /credit balance|billing|spend limit|insufficient/i.test(apiMsg)) {
+      flag('credits', Date.now());
+      throw err('Plus de crédits API (ou limite de dépense atteinte). Recharge sur platform.claude.com → Billing. Tout le reste de l\'app marche sans.', 'CREDITS');
     }
     if (e instanceof Anthropic.RateLimitError) throw new Error('Trop de requêtes, réessaie dans une minute.');
     if (e instanceof Anthropic.APIConnectionError) {
       const why = [e.message, e.cause && e.cause.message].filter(Boolean).join(' · ');
-      throw new Error(navigator.onLine ? `Impossible de joindre Claude (${why}). Un bloqueur de contenu ou un VPN ? Sinon réessaie.` : 'Pas de connexion. T\'es hors ligne ?');
+      if (!online()) throw err('Pas de connexion. T\'es hors ligne ?', 'OFFLINE');
+      throw err(`Impossible de joindre Claude (${why}). Connexion faible, bloqueur de contenu ou VPN ? Réessaie.`, 'OFFLINE');
     }
     if (e instanceof Anthropic.APIError) throw new Error(`Erreur API (${e.status}): ${e.message}`);
     throw e;
   }
+  const f = S().flags || {};
+  if (f.keyBad || f.credits || !f.keyOk) update(s => { s.flags = { ...(s.flags || {}), keyOk: Date.now() }; delete s.flags.keyBad; delete s.flags.credits; });
   if (res.stop_reason === 'refusal') throw new Error('Claude a refusé cette demande. Reformule ?');
   if (res.stop_reason === 'max_tokens') throw new Error('Réponse coupée (trop longue). Réessaie avec un texte plus court.');
   const text = res.content.filter(b => b.type === 'text').map(b => b.text).join('');
