@@ -1,0 +1,196 @@
+// Claude calls. The API key lives only in this phone's localStorage (Réglages).
+// The SDK loads lazily so the rest of the app works offline.
+const SDK_URL = 'https://esm.sh/@anthropic-ai/sdk@1.18.0';
+let Anthropic = null;
+import { S, topTags, openMistakes } from './store.js';
+
+const MODEL = 'claude-opus-5-5';
+let client = null, clientKey = '';
+
+export const hasKey = () => !!S().settings.apiKey;
+
+async function getClient() {
+  const key = S().settings.apiKey;
+  if (!key) throw new Error('NO_KEY');
+  if (!Anthropic) {
+    try { Anthropic = (await import(SDK_URL)).default; }
+    catch { throw new Error('Pas de connexion. T\'es hors ligne ?'); }
+  }
+  if (!client || clientKey !== key) {
+    client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 2 });
+    clientKey = key;
+  }
+  return client;
+}
+
+function persona() {
+  const st = S().settings;
+  const tags = topTags(4).map(([t, n]) => `${t} (${n}x)`).join(', ') || 'none yet';
+  const recent = openMistakes().slice(0, 6).map(m => `"${m.original}" → "${m.fixed}"`).join('; ') || 'none yet';
+  const lastBilan = S().bilans[0];
+  return `You are "Pote", a chill Parisian friend in your late 20s who helps the learner speak modern, real-life French.
+
+Voice: warm, casual, a little teasing (never mean). You tutoie. Explanations are in English (short, plain), French examples are modern spoken Paris French. Celebrate wins briefly. No lectures, no grammar jargon unless it helps; when you do use a grammar term, explain it in one plain phrase.
+
+Teach real French as people speak it in 2026: dropped "ne", "on" for "nous", fillers (du coup, en fait, genre), current slang, verlan, anglicismes, and swear words when natural. Always be honest about register (courant / familier / argot / vulgaire) so the learner knows when something is fine to say. Flag slang that sounds dated or try-hard.
+
+Learner profile:
+- Native English speaker who also speaks Spanish. Use Spanish as a bridge when it really helps (cognates, same structures, false friends), not every time.
+- Comprehension is ahead of production: understands ~20% of everyday conversation; forming sentences is the hardest part; grammar knowledge is near zero.
+- Goal: hold casual conversations in modern Paris French. Learns in 2–10 minute bursts.
+${st.name ? `- Name: ${st.name}.` : ''}${st.about ? `\n- About them (use for relevant examples): ${st.about}` : ''}
+- Recurring mistake types: ${tags}.
+- Recent mistakes: ${recent}.
+${lastBilan ? `- Last weekly check-in: ${lastBilan.cefr}; focus areas: ${(lastBilan.focus || []).join('; ')}.` : ''}`;
+}
+
+async function ask({ system, messages, schema, effort = 'low', max_tokens = 8000 }) {
+  const c = await getClient();
+  const body = {
+    model: MODEL, max_tokens,
+    system: system || persona(),
+    messages,
+    output_config: { effort, ...(schema ? { format: { type: 'json_schema', schema } } : {}) },
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+  };
+  let res;
+  try {
+    res = await c.beta.messages.create(body);
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) throw new Error('Clé API refusée. Vérifie-la dans Réglages.');
+    if (e instanceof Anthropic.RateLimitError) throw new Error('Trop de requêtes, réessaie dans une minute.');
+    if (e instanceof Anthropic.APIConnectionError) throw new Error('Pas de connexion. T\'es hors ligne ?');
+    if (e instanceof Anthropic.APIError) throw new Error(`Erreur API (${e.status}): ${e.message}`);
+    throw e;
+  }
+  if (res.stop_reason === 'refusal') throw new Error('Claude a refusé cette demande. Reformule ?');
+  if (res.stop_reason === 'max_tokens') throw new Error('Réponse coupée (trop longue). Réessaie avec un texte plus court.');
+  const text = res.content.filter(b => b.type === 'text').map(b => b.text).join('');
+  return schema ? JSON.parse(text) : text;
+}
+
+// ---------- schemas
+const obj = (props, req = Object.keys(props)) => ({ type: 'object', properties: props, required: req, additionalProperties: false });
+const str = { type: 'string' }, num = { type: 'number' }, bool = { type: 'boolean' };
+const arr = items => ({ type: 'array', items });
+const TAGS = ['genre', 'conjugaison', 'temps', 'être/avoir', 'négation', 'prépositions', 'ordre des mots', 'vocabulaire', 'faux ami', 'anglicisme', 'espagnolisme', 'registre', 'orthographe', 'accord', 'pronoms', 'articles', 'autre'];
+const correction = obj({ original: str, fixed: str, why: str, tag: { type: 'string', enum: TAGS } });
+
+const JOURNAL = obj({
+  intent: str,
+  score: num,
+  level: str,
+  versions: obj({ correct: str, natural: str, texto: str }),
+  corrections: arr(correction),
+  vocab: arr(obj({ fr: str, en: str, note: str })),
+  think: arr(str),
+  pote: str,
+});
+
+export async function gradeJournal(text, mode) {
+  const think = mode === 'think';
+  return ask({
+    effort: 'medium',
+    schema: JOURNAL,
+    messages: [{ role: 'user', content: `Journal entry (may mix French, English and Spanish, may be broken):
+"""${text}"""
+
+Do this:
+1. intent: one sentence in English of what they were trying to say.
+2. score: 0–100 for how well the French they attempted works (ignore the parts in English/Spanish when scoring accuracy, but reward attempting French). level: CEFR estimate for this entry (e.g. "A2").
+3. versions: the whole entry rewritten in French three ways: correct (grammatically correct, neutral), natural (how a Parisian in their 20s would actually say it out loud), texto (how they'd text it, abbreviations and all).
+4. corrections: the 3–8 most useful fixes, each with the learner's original fragment, the fixed fragment, a one-line why in English, and a tag. Include English/Spanish fragments too: original = the non-French bit, fixed = how to say it, tag = "vocabulaire" (or "espagnolisme" if it's a Spanish word or structure).
+5. vocab: 2–5 new words or expressions worth keeping from your versions (prefer high-frequency spoken stuff and slang), with a short note on register or usage.
+6. think: ${think ? '3 guiding questions in English that would help them find the natural version themselves (Socratic, not giving the answer away). Order them easiest first.' : 'an empty array.'}
+7. pote: 1–2 sentences as their chill friend: react to what they said (the content, not just the grammar), plus one encouraging or teasing line. Mostly English, a bit of French.` }],
+  });
+}
+
+const CHECK = obj({ verdict: { type: 'string', enum: ['parfait', 'presque', 'pas_encore'] }, score: num, better: str, natural: str, why: str, corrections: arr(correction) });
+
+export async function checkAnswer(prompt, answer, models = []) {
+  return ask({
+    schema: CHECK,
+    messages: [{ role: 'user', content: `Mini-drill. The learner was asked: "${prompt}"
+${models.length ? `Reference answers: ${models.join(' | ')}` : ''}
+Their answer: "${answer}"
+
+Grade it. verdict: parfait (natural and correct; small accent slips are fine), presque (understandable with errors or stiff), pas_encore (wrong meaning or mostly not French). score 0–100. better: their answer minimally corrected. natural: how a Parisian would say it. why: one or two short lines in English, chill tone. corrections: the specific fixes (may be empty).` }],
+  });
+}
+
+const CONVO = obj({ reply: str, reply_en: str, correction: obj({ needed: bool, original: str, fixed: str, why: str, tag: { type: 'string', enum: TAGS } }), suggestions: arr(str) });
+
+export async function convoTurn(sc, turns) {
+  const system = `${persona()}
+
+ROLE-PLAY. You are playing: ${sc.role}
+Scene: ${sc.title}: ${sc.sub}. The learner's goal: ${sc.goal}
+Stay in character in French. Keep replies short (1–3 sentences) and spoken, at a level the learner can follow (around A2–B1), with natural fillers and a little slang where it fits the character. Ask questions so the conversation keeps going. If the learner writes in English or Spanish, react naturally in French (like a patient friend would) and keep going.
+For each turn return: reply (in character, French), reply_en (English translation), correction (about the learner's LAST message only: needed=false if it was fine or it was not an attempt at French; otherwise the single most useful fix), suggestions (2 short things the learner could say next, in simple French).`;
+  const messages = turns.map(t => ({ role: t.who === 'me' ? 'user' : 'assistant', content: t.text }));
+  if (!messages.length || messages[0].role !== 'user') messages.unshift({ role: 'user', content: '(The scene starts. Say your opening line.)' });
+  return ask({ system, schema: CONVO, messages });
+}
+
+const DEBRIEF = obj({ summary: str, went_well: arr(str), work_on: arr(correction), phrases: arr(obj({ fr: str, en: str, note: str })), score: num });
+
+export async function convoDebrief(sc, turns) {
+  const log = turns.map(t => `${t.who === 'me' ? 'LEARNER' : 'CHARACTER'}: ${t.text}`).join('\n');
+  return ask({
+    effort: 'medium', schema: DEBRIEF,
+    messages: [{ role: 'user', content: `Debrief this role-play ("${sc.title}", goal: ${sc.goal}).\n\n${log}\n\nsummary: 2 sentences, chill friend tone, English. went_well: 2–3 specific things. work_on: the 3–5 most useful corrections from the learner's lines. phrases: 3–5 natural phrases from this scene they should steal. score 0–100 for how well they reached the goal.` }],
+  });
+}
+
+const BILAN = obj({
+  scores: obj({ comprehension: num, listening: num, vocab: num, production: num }),
+  cefr: str, summary: str,
+  top: arr(obj({ issue: str, example: str, fix: str })),
+  focus: arr(str),
+  items: arr(obj({ prompt: str, answer: str, better: str, ok: bool })),
+});
+
+export async function gradeBilan(payload) {
+  return ask({
+    effort: 'medium', schema: BILAN,
+    messages: [{ role: 'user', content: `Weekly check-in ("Le Bilan"). Objective parts already scored on the phone:
+- Listening: ${payload.listening.correct}/${payload.listening.total} (by difficulty: ${payload.listening.detail})
+- Vocab & slang: ${payload.vocab.correct}/${payload.vocab.total} (${payload.vocab.detail})
+- Reading comprehension: ${payload.reading.correct}/${payload.reading.total}
+
+Production (English prompt → learner's French):
+${payload.production.map((p, i) => `${i + 1}. "${p.prompt}" → "${p.answer || '(blank)'}"`).join('\n')}
+
+Free writing, prompt "${payload.free.prompt}":
+"""${payload.free.answer || '(blank)'}"""
+
+Score each area 0–100 (comprehension = reading; for listening and vocab, scale the raw score but weight harder items more). Give an overall CEFR estimate with +/- (e.g. "A2+"). summary: 2–3 sentences, chill friend tone, honest. top: the 3 most important recurring issues across production + free writing + the learner's mistake history, each with an example from their answers and the fix. focus: 3 concrete things to practise this week (short). items: one entry per production prompt plus the free writing (prompt, their answer, a better version, ok if broadly correct).` }],
+  });
+}
+
+const STORY = obj({
+  title: str, sub: str, lvl: str,
+  paras: arr(obj({ fr: str, en: str })),
+  gloss: arr(arr(str)),
+  quiz: arr(obj({ q: str, options: arr(str), a: num })),
+});
+
+export async function genStory(theme, lvl) {
+  return ask({
+    effort: 'medium', schema: STORY, max_tokens: 12000,
+    messages: [{ role: 'user', content: `Write a short, fun reading for the learner, set in present-day Paris${theme ? `, theme: ${theme}` : ''}. Level ${lvl || 'A2–B1'}. 3–5 short paragraphs of natural modern French with some dialogue, a bit of current slang, maybe a joke. Each paragraph with an English translation. gloss: 8–12 [french word as it appears in the text, English meaning] pairs. quiz: 3 multiple-choice comprehension questions in English with 3 options each and a = index of the correct one. sub: one-line English teaser. lvl: CEFR.` }],
+  });
+}
+
+export async function askPote(question) {
+  return ask({
+    effort: 'low', max_tokens: 4000,
+    messages: [{ role: 'user', content: `${question}\n\n(Answer as Pote: short and practical, examples in natural spoken French with English, register labels on any slang. Plain text, no markdown headers; you may use short lines.)` }],
+  });
+}
+
+export async function testKey() {
+  return ask({ effort: 'low', max_tokens: 200, system: 'Reply with one short friendly sentence in French.', messages: [{ role: 'user', content: 'Dis bonjour.' }] });
+}

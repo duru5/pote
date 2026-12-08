@@ -1,0 +1,76 @@
+// Text-to-speech (built into iOS) and optional speech recognition for "Répète".
+import { S } from './store.js';
+
+const synth = window.speechSynthesis;
+let voices = [];
+const PREFERRED = ['Thomas', 'Audrey', 'Aurélie', 'Marie', 'Amélie', 'Google français'];
+
+function loadVoices() {
+  if (!synth) return;
+  voices = synth.getVoices().filter(v => v.lang && v.lang.toLowerCase().startsWith('fr'));
+}
+if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; }
+
+export function frVoices() { loadVoices(); return voices; }
+
+function pickVoice() {
+  const want = S().settings.voice;
+  const v = voices.find(v => v.name === want);
+  if (v) return v;
+  const frFR = voices.filter(v => v.lang.replace('_', '-') === 'fr-FR');
+  const pool = frFR.length ? frFR : voices;
+  const enhanced = pool.find(v => /premium|enhanced|amélioré/i.test(v.name));
+  if (enhanced) return enhanced;
+  for (const n of PREFERRED) { const m = pool.find(v => v.name.includes(n)); if (m) return m; }
+  return pool[0];
+}
+
+export function speak(text, { rate, onend } = {}) {
+  if (!synth) return;
+  synth.cancel();
+  const clean = text.replace(/<[^>]+>/g, '').replace(/[😂👀🍻]/gu, '');
+  const u = new SpeechSynthesisUtterance(clean);
+  u.lang = 'fr-FR';
+  const v = pickVoice(); if (v) u.voice = v;
+  u.rate = rate ?? S().settings.rate ?? 0.95;
+  if (onend) u.onend = onend;
+  synth.speak(u);
+}
+export const stopSpeaking = () => synth && synth.cancel();
+
+const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+export const canListen = !!Rec;
+
+export function listen() {
+  return new Promise((resolve, reject) => {
+    if (!Rec) return reject(new Error('unsupported'));
+    const r = new Rec();
+    r.lang = 'fr-FR'; r.interimResults = false; r.maxAlternatives = 3;
+    let done = false;
+    r.onresult = e => { done = true; resolve([...e.results[0]].map(a => a.transcript)); };
+    r.onerror = e => { if (!done) reject(new Error(e.error)); };
+    r.onend = () => { if (!done) reject(new Error('no-speech')); };
+    r.start();
+    setTimeout(() => { try { r.stop(); } catch {} }, 8000);
+  });
+}
+
+// Similarity for dictation / repeat: word-level, accent- and punctuation-insensitive.
+export function norm(s) {
+  return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[’']/g, ' ').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+export function similarity(a, b) {
+  const A = norm(a).split(' '), B = norm(b).split(' ');
+  const dp = Array.from({ length: A.length + 1 }, () => new Array(B.length + 1).fill(0));
+  for (let i = 0; i <= A.length; i++) dp[i][0] = i;
+  for (let j = 0; j <= B.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= A.length; i++) for (let j = 1; j <= B.length; j++)
+    dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (A[i - 1] === B[j - 1] ? 0 : 1));
+  return Math.max(0, 1 - dp[A.length][B.length] / Math.max(A.length, B.length));
+}
+// Word-by-word diff for showing what you missed.
+export function diffWords(target, attempt) {
+  const T = target.split(/\s+/), got = new Set(norm(attempt).split(' '));
+  return T.map(w => ({ w, ok: norm(w).split(' ').every(p => !p || got.has(p)) }));
+}

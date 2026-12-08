@@ -1,0 +1,22 @@
+name: Nudge
+# Three nudges a day, Pacific time (UTC-8 in winter; shifts an hour with daylight saving).
+# GitHub may run scheduled jobs up to ~30 min late. Edit the hours to taste.
+on:
+  schedule:
+    - cron: '30 16 * * *'   # 8:30am PT
+    - cron: '15 20 * * *'   # 12:15pm PT
+    - cron: '0 2 * * *'     # 6:00pm PT
+  workflow_dispatch: {}
+jobs:
+  nudge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-save web-push@4.0.0
+      - run: node scripts/nudge.mjs
+        env:
+          VAPID_PUBLIC: ${{ secrets.VAPID_PUBLIC }}
+          VAPID_PRIVATE: ${{ secrets.VAPID_PRIVATE }}
+          PUSH_SUBSCRIPTION: ${{ secrets.PUSH_SUBSCRIPTION }}
