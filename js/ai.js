@@ -1,6 +1,6 @@
 // Claude calls. The API key lives only in this phone's localStorage (Réglages).
-// The SDK loads lazily so the rest of the app works offline.
-const SDK_URL = 'https://esm.sh/@anthropic-ai/sdk@1.18.0';
+// The SDK (official @anthropic-ai/sdk 1.18.0, bundled into vendor/) loads lazily.
+const SDK_URL = '../vendor/anthropic-sdk.mjs';
 let Anthropic = null;
 import { S, topTags, openMistakes } from './store.js';
 
@@ -12,9 +12,10 @@ export const hasKey = () => !!S().settings.apiKey;
 async function getClient() {
   const key = S().settings.apiKey;
   if (!key) throw new Error('NO_KEY');
+  if (!/^sk-ant-[\x21-\x7e]+$/.test(key)) throw new Error(`Cette clé n'a pas l'air bonne : elle doit commencer par « sk-ant- » et faire ~100 caractères (la tienne en fait ${key.length}). Recopie-la en entier depuis platform.claude.com.`);
   if (!Anthropic) {
     try { Anthropic = (await import(SDK_URL)).default; }
-    catch { throw new Error('Pas de connexion. T\'es hors ligne ?'); }
+    catch (e) { throw new Error(`Impossible de charger le module Claude (${e.message}). Recharge l'app.`); }
   }
   if (!client || clientKey !== key) {
     client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 2 });
@@ -60,7 +61,10 @@ async function ask({ system, messages, schema, effort = 'low', max_tokens = 8000
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) throw new Error('Clé API refusée. Vérifie-la dans Réglages.');
     if (e instanceof Anthropic.RateLimitError) throw new Error('Trop de requêtes, réessaie dans une minute.');
-    if (e instanceof Anthropic.APIConnectionError) throw new Error('Pas de connexion. T\'es hors ligne ?');
+    if (e instanceof Anthropic.APIConnectionError) {
+      const why = [e.message, e.cause && e.cause.message].filter(Boolean).join(' · ');
+      throw new Error(navigator.onLine ? `Impossible de joindre Claude (${why}). Un bloqueur de contenu ou un VPN ? Sinon réessaie.` : 'Pas de connexion. T\'es hors ligne ?');
+    }
     if (e instanceof Anthropic.APIError) throw new Error(`Erreur API (${e.status}): ${e.message}`);
     throw e;
   }

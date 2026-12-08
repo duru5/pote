@@ -824,11 +824,11 @@ function viewSettings() {
   $('#name').onchange = e => set('name', e.target.value.trim());
   $('#about').onchange = e => set('about', e.target.value.trim());
   $('#slang').onchange = e => set('slangLevel', +e.target.value);
-  $('#key').onchange = e => set('apiKey', e.target.value.trim());
+  $('#key').onchange = e => set('apiKey', e.target.value.replace(/\s+/g, ''));
   $('#voice').onchange = e => set('voice', e.target.value);
   $('#rate').oninput = e => { set('rate', +e.target.value); $('#ratev').textContent = e.target.value; };
   $('#test').onclick = async () => {
-    set('apiKey', $('#key').value.trim());
+    set('apiKey', $('#key').value.replace(/\s+/g, ''));
     $('#testres').innerHTML = '<span class="spinner" style="display:inline-block;vertical-align:middle"></span>';
     try { const r = await ai.testKey(); $('#testres').innerHTML = `<span class="check">✓</span> ${esc(r)}`; }
     catch (e) { $('#testres').innerHTML = `<span style="color:var(--framboise)">${esc(e.message === 'NO_KEY' ? 'Colle ta clé d\'abord.' : e.message)}</span>`; }
