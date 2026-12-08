@@ -59,7 +59,14 @@ async function ask({ system, messages, schema, effort = 'low', max_tokens = 8000
   try {
     res = await c.beta.messages.create(body);
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) throw new Error('Clé API refusée. Vérifie-la dans Réglages.');
+    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
+      const key = S().settings.apiKey, kind = (key.match(/^sk-ant-[a-z]+\d*/) || ['?'])[0];
+      const hint = kind.startsWith('sk-ant-api') ? 'Clé révoquée, mal copiée, ou dans un autre workspace ?'
+        : kind.startsWith('sk-ant-oat') ? 'Ça, c\'est un jeton de connexion Claude Code, pas une clé API. Crée une clé dans platform.claude.com → API Keys.'
+        : kind.startsWith('sk-ant-admin') ? 'Ça, c\'est une clé Admin. Il faut une clé API normale (platform.claude.com → API Keys).'
+        : 'Il faut une clé API normale qui commence par « sk-ant-api ».';
+      throw new Error(`Clé API refusée (${e.status}). Ta clé : ${kind}…, ${key.length} caractères. ${hint} [${e.error?.error?.message || e.message}]`);
+    }
     if (e instanceof Anthropic.RateLimitError) throw new Error('Trop de requêtes, réessaie dans une minute.');
     if (e instanceof Anthropic.APIConnectionError) {
       const why = [e.message, e.cause && e.cause.message].filter(Boolean).join(' · ');
