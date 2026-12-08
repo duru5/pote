@@ -4,7 +4,7 @@ Pote is a web app you install from Safari. No App Store, no Xcode. About 5 minut
 
 ## 1. Install it (1 min)
 
-1. On your iPhone, open **Safari** and go to the app's GitHub Pages address (for example `https://duru5.github.io/pote/`).
+1. On your iPhone, open **Safari** and go to the app's GitHub Pages address (**https://duru5.github.io/pote/**).
 2. Tap **Share** (the square with the arrow), then **Add to Home Screen**, then **Add**.
 3. Open **Pote** from your Home Screen. It runs full screen, and the drills, cards, readings and slang packs work offline.
 
@@ -30,10 +30,7 @@ A small GitHub Action sends you 3 nudges a day (8:30am, 12:15pm and 6pm Pacific)
 
 1. Open Pote **from the Home Screen icon** (notifications only work in the installed app), go to **Réglages → Rappels**, tap **Activer les rappels** and allow notifications.
 2. Tap **Copier** to copy the code it shows.
-3. On GitHub: **repo → Settings → Secrets and variables → Actions → New repository secret**:
-   - `PUSH_SUBSCRIPTION`: paste the code from step 2
-   - `VAPID_PUBLIC`: the key in `js/config.js`
-   - `VAPID_PRIVATE`: the private key (it was given to you separately; it is not in this repo)
+3. On GitHub: **[repo → Settings → Secrets and variables → Actions](https://github.com/duru5/pote/settings/secrets/actions) → New repository secret**, name it `PUSH_SUBSCRIPTION`, and paste the code from step 2. (`VAPID_PUBLIC` and `VAPID_PRIVATE` are already set.)
 4. Test it: **Actions → Nudge → Run workflow**. A notification should arrive within a minute.
 
 To change the times, edit the `cron` lines in `.github/workflows/nudge.yml` (times are UTC).
