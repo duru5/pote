@@ -13,16 +13,36 @@ if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; }
 
 export function frVoices() { loadVoices(); return voices; }
 
+// iOS names both quality levels the same ("Thomas"), so identify voices by voiceURI
+// and read the quality from it (…compact… / …enhanced… / …premium…).
+export const voiceKey = v => v.voiceURI || v.name;
+export function voiceQuality(v) {
+  const u = `${v.voiceURI} ${v.name}`.toLowerCase();
+  return /premium/.test(u) ? 3 : /enhanced|amélior/.test(u) ? 2 : /compact|eloquence/.test(u) ? 0 : 1;
+}
+const QLABEL = ['basique', 'standard', 'améliorée', 'premium'];
+const REGION = { 'fr-FR': 'France', 'fr-CA': 'Québec', 'fr-BE': 'Belgique', 'fr-CH': 'Suisse' };
+export function voiceLabel(v) {
+  const lang = v.lang.replace('_', '-');
+  return `${v.name} · ${QLABEL[voiceQuality(v)]} · ${REGION[lang] || lang}`;
+}
+// Best first: France French, then quality.
+export function sortedVoices() {
+  const fr = l => l.replace('_', '-') === 'fr-FR' ? 1 : 0;
+  return frVoices().slice().sort((a, b) => fr(b.lang) - fr(a.lang) || voiceQuality(b) - voiceQuality(a) || a.name.localeCompare(b.name));
+}
 function pickVoice() {
   const want = S().settings.voice;
-  const v = voices.find(v => v.name === want);
-  if (v) return v;
+  if (want) {
+    const v = voices.find(v => voiceKey(v) === want) || voices.find(v => v.name === want); // older saves used the name
+    if (v) return v;
+  }
   const frFR = voices.filter(v => v.lang.replace('_', '-') === 'fr-FR');
-  const pool = frFR.length ? frFR : voices;
-  const enhanced = pool.find(v => /premium|enhanced|amélioré/i.test(v.name));
-  if (enhanced) return enhanced;
-  for (const n of PREFERRED) { const m = pool.find(v => v.name.includes(n)); if (m) return m; }
-  return pool[0];
+  const pool = (frFR.length ? frFR : voices).slice().sort((a, b) => voiceQuality(b) - voiceQuality(a));
+  const best = voiceQuality(pool[0] || {}) ;
+  const top = pool.filter(v => voiceQuality(v) === best);
+  for (const n of PREFERRED) { const m = top.find(v => v.name.includes(n)); if (m) return m; }
+  return top[0] || pool[0];
 }
 
 export function speak(text, { rate, onend } = {}) {

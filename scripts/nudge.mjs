@@ -1,6 +1,6 @@
 // Sends one push notification to your phone. Run by .github/workflows/nudge.yml.
 // Needs secrets: VAPID_PUBLIC, VAPID_PRIVATE, PUSH_SUBSCRIPTION (JSON copied from the app).
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 
 const NUDGES = [
   { body: "2 min ? Ton pote a un mot d'argot pour toi.", url: './#/drill/new' },

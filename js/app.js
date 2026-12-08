@@ -2,7 +2,7 @@ import { PHRASES, SLANG, SAY, LISTEN, GRAMMAR, READINGS, SCENARIOS, WRITE_PROMPT
 import * as st from './store.js';
 import { S, update, today, uid } from './store.js';
 import * as ai from './ai.js';
-import { speak, stopSpeaking, canListen, listen, similarity, diffWords, frVoices } from './speech.js';
+import { speak, stopSpeaking, canListen, listen, similarity, diffWords, frVoices, sortedVoices, voiceKey, voiceLabel, voiceQuality } from './speech.js';
 import { VAPID_PUBLIC } from './config.js';
 import { GUIDE } from './guide.js';
 import * as gloss from './gloss.js';
@@ -890,7 +890,8 @@ function viewMe() {
 // ================= SETTINGS
 function viewSettings() {
   const s = S().settings;
-  const voices = frVoices();
+  const voices = sortedVoices();
+  const selVoice = voices.some(v => voiceKey(v) === s.voice) ? s.voice : (v => v ? voiceKey(v) : '')(voices.find(v => v.name === s.voice));
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   render(`
     ${topBar('Réglages', '#/')}
@@ -911,7 +912,8 @@ function viewSettings() {
     </div>
     <div class="card">
       <b>Voix</b>
-      <label class="field" style="margin-top:10px"><span>Voix française</span><select id="voice"><option value="">Automatique</option>${voices.map(v => `<option ${v.name === s.voice ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
+      <label class="field" style="margin-top:10px"><span>Voix française</span><select id="voice"><option value="">Automatique (la meilleure)</option>${voices.map(v => `<option value="${esc(voiceKey(v))}" ${voiceKey(v) === selVoice ? 'selected' : ''}>${esc(voiceLabel(v))}</option>`).join('')}</select></label>
+      ${voices.length && !voices.some(v => voiceQuality(v) >= 2) ? `<p class="small muted" style="margin:6px 0 0" data-nogloss>No enhanced voice on this phone yet. For a much more human voice: iPhone Settings → Accessibility → Spoken Content → Voices → French → tap Thomas or Audrey and download the <b>Enhanced</b> or <b>Premium</b> version, then pick it here.</p>` : ''}
       <label class="field"><span>Vitesse : <b id="ratev">${s.rate}</b></span><input type="range" id="rate" min="0.6" max="1.2" step="0.05" value="${s.rate}"></label>
       <button class="btn small soft" data-say="Salut ! Ça va ? On se capte ce soir pour boire un verre ?">▶ Tester la voix</button>
       <p class="small muted" style="margin:10px 0 0">Astuce iPhone : Réglages → Accessibilité → Contenu énoncé → Voix → Français. Télécharge une voix « Améliorée » (Thomas ou Audrey), c'est beaucoup plus naturel.</p>
@@ -937,7 +939,7 @@ function viewSettings() {
   $('#glossm').onchange = e => { set('gloss', e.target.value); glossNow(true); };
   $('#key').onchange = e => { set('apiKey', e.target.value.replace(/\s+/g, '')); update(x => { delete x.flags.keyBad; delete x.flags.credits; delete x.flags.keyOk; }); };
   $('#kexp').onchange = e => set('keyExpires', e.target.value);
-  $('#voice').onchange = e => set('voice', e.target.value);
+  $('#voice').onchange = e => { stopSpeaking(); set('voice', e.target.value); }; // never auto-plays: use ▶ Tester la voix
   $('#rate').oninput = e => { set('rate', +e.target.value); $('#ratev').textContent = e.target.value; };
   $('#test').onclick = async () => {
     set('apiKey', $('#key').value.replace(/\s+/g, ''));
