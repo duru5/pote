@@ -79,7 +79,7 @@ function ring(score, size = 64) {
 }
 
 // iOS only lets a page speak after a user gesture: unlock speech on the first touch.
-const unlockSpeech = () => { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {} document.removeEventListener('touchend', unlockSpeech); document.removeEventListener('click', unlockSpeech); };
+const unlockSpeech = () => { if (S().settings.autoplay !== false) try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {} document.removeEventListener('touchend', unlockSpeech); document.removeEventListener('click', unlockSpeech); };
 document.addEventListener('touchend', unlockSpeech); document.addEventListener('click', unlockSpeech);
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type === 'nav' && e.data.hash) location.hash = e.data.hash; });
 
@@ -295,7 +295,7 @@ const DRILLS = {
         <div class="big-en" style="margin-top:14px">${esc(c.en)}</div>${ex}
       </div>
       <div class="next-bar" id="reveal"><button class="btn block">Voir</button></div>${grades}`;
-    speak(c.fr);
+    speak(c.fr, { auto: true });
     $('#reveal button', el).onclick = () => { $('#back', el).classList.remove('hidden'); $('#reveal', el).classList.add('hidden'); showGrades(null); };
     bind();
   },
@@ -311,7 +311,7 @@ const DRILLS = {
         <div class="grid2" style="width:100%"><button class="btn soft" id="know">Je connaissais</button><button class="btn" id="add">Nouveau pour moi</button></div>
         <button class="linkish small" id="block">Pas pour moi — ne plus me le montrer</button>
       </div>`;
-    speak(v.fr);
+    speak(v.fr, { auto: true });
     $('#know', el).onclick = () => { st.addCard(v, 'slang', { known: true }); toast('On vérifiera que tu sais le dire'); next(true); };
     $('#add', el).onclick = () => { st.addCard(v); next(true); };
     $('#block', el).onclick = () => { st.blockItem(v.id); toast('Ok, il ne reviendra plus'); next(true); };
@@ -660,7 +660,7 @@ function viewDialogue(id) {
     <div class="card tint-sauge flat" style="margin-top:-6px"><div class="small" data-nogloss>${esc(d.sub)}. Try your own answer first (optional), then pick the most natural one.</div></div>
     <div class="chat static" id="chat"></div><div id="act"></div>`, null);
   const chat = $('#chat'), act = $('#act');
-  const them = (fr, en) => { chat.insertAdjacentHTML('beforeend', `<div class="bubble them"><span class="txt">${esc(fr)}</span><div class="acts"><button data-say="${esc(fr)}">▶ Écouter</button>${en ? `<button class="enb">EN</button>` : ''}</div>${en ? `<div class="tr hidden">${esc(en)}</div>` : ''}</div>`); const b = chat.lastElementChild.querySelector('.enb'); if (b) b.onclick = () => b.closest('.bubble').querySelector('.tr').classList.toggle('hidden'); speak(fr); };
+  const them = (fr, en) => { chat.insertAdjacentHTML('beforeend', `<div class="bubble them"><span class="txt">${esc(fr)}</span><div class="acts"><button data-say="${esc(fr)}">▶ Écouter</button>${en ? `<button class="enb">EN</button>` : ''}</div>${en ? `<div class="tr hidden">${esc(en)}</div>` : ''}</div>`); const b = chat.lastElementChild.querySelector('.enb'); if (b) b.onclick = () => b.closest('.bubble').querySelector('.tr').classList.toggle('hidden'); speak(fr, { auto: true }); };
   const me = fr => chat.insertAdjacentHTML('beforeend', `<div class="bubble me">${esc(fr)}</div>`);
   const step = () => {
     const x = d.steps[k];
@@ -991,7 +991,7 @@ function viewConvo(id) {
     $$('#sug button').forEach(b => b.onclick = () => { $('#msg').value = b.textContent; $('#msg').focus(); });
     window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
   };
-  draw(); speak(sc.opener);
+  draw(); speak(sc.opener, { auto: true });
   const send = async () => {
     const text = $('#msg').value.trim();
     if (!text || busy) return;
@@ -1002,7 +1002,7 @@ function viewConvo(id) {
       if (r.correction?.needed) { turns[turns.length - 1].corr = r.correction; st.logMistakes([r.correction], 'convo'); }
       turns.push({ who: 'them', text: r.reply, en: r.reply_en });
       sugg = r.suggestions || [];
-      busy = false; draw(); speak(r.reply); st.tick();
+      busy = false; draw(); speak(r.reply, { auto: true }); st.tick();
       update(s => { s.stats = s.stats || {}; s.stats.convoTurns = (s.stats.convoTurns || 0) + 1; if (call) s.stats.spokenTurns = (s.stats.spokenTurns || 0) + 1; });
     } catch (e) { busy = false; turns.pop(); draw(); chat.insertAdjacentHTML('beforeend', errorCard(e)); $('#msg').value = text; }
   };
@@ -1090,7 +1090,7 @@ function viewBilan() {
         <p>Écoute et choisis le sens.</p><div class="row"><button class="btn bleu" id="p">${I.play.replace('<svg', '<svg width="18" height="18"')} Écouter</button><button class="btn soft small" id="ps">Lentement</button></div>
         ${mcq('', opts.map(o => o.en))}</div>`, null);
       $('#p').onclick = () => speak(x.fr); $('#ps').onclick = () => speak(x.fr, { rate: 0.65 });
-      speak(x.fr);
+      speak(x.fr, { auto: true });
       bindMcq(opts.indexOf(x), ok => { R.listen.push({ lvl: x.lvl, ok }); lvl = Math.max(1, Math.min(3, lvl + (ok ? 1 : -1))); go(); });
     } else if (s.kind === 'vocab') {
       const v = s.v; const opts = shuffle([v, ...shuffle(ALL_VOCAB.filter(y => y.id !== v.id)).slice(0, 3)]);
@@ -1282,6 +1282,8 @@ function viewSettings() {
       <label class="field" style="margin-top:10px"><span>Voix française</span><select id="voice"><option value="">Automatique (la meilleure)</option>${voices.map(v => `<option value="${esc(voiceKey(v))}" ${voiceKey(v) === selVoice ? 'selected' : ''}>${esc(voiceLabel(v))}</option>`).join('')}</select></label>
       ${voices.length && !voices.some(v => voiceQuality(v) >= 2) ? `<p class="small muted" style="margin:6px 0 0" data-nogloss>No enhanced voice on this phone yet. For a much more human voice: iPhone Settings → Accessibility → Spoken Content → Voices → French → tap Thomas or Audrey and download the <b>Enhanced</b> or <b>Premium</b> version, then pick it here.</p>` : ''}
       <label class="field"><span>Vitesse : <b id="ratev">${s.rate}</b></span><input type="range" id="rate" min="0.6" max="1.2" step="0.05" value="${s.rate}"></label>
+      <label class="field row between" style="margin-top:10px;align-items:center"><span>Lecture automatique</span><input type="checkbox" id="autoplay" ${s.autoplay === false ? '' : 'checked'} style="width:auto"></label>
+      <p class="small muted" style="margin:-4px 0 10px" data-nogloss>Reads new cards and replies aloud by itself, only while the app is open on screen. Off = audio only when you tap ▶.</p>
       <button class="btn small soft" data-say="Salut ! Ça va ? On se capte ce soir pour boire un verre ?">▶ Tester la voix</button>
       <p class="small muted" style="margin:10px 0 0">Astuce iPhone : Réglages → Accessibilité → Contenu énoncé → Voix → Français. Télécharge une voix « Améliorée » (Thomas ou Audrey), c'est beaucoup plus naturel.</p>
     </div>
@@ -1306,6 +1308,7 @@ function viewSettings() {
   $('#glossm').onchange = e => { set('gloss', e.target.value); glossNow(true); };
   $('#key').onchange = e => { set('apiKey', e.target.value.replace(/\s+/g, '')); update(x => { delete x.flags.keyBad; delete x.flags.credits; delete x.flags.keyOk; }); };
   $('#kexp').onchange = e => set('keyExpires', e.target.value);
+  $('#autoplay').onchange = e => set('autoplay', e.target.checked);
   $('#voice').onchange = e => { stopSpeaking(); set('voice', e.target.value); }; // never auto-plays: use ▶ Tester la voix
   $('#rate').oninput = e => { set('rate', +e.target.value); $('#ratev').textContent = e.target.value; };
   $('#test').onclick = async () => {

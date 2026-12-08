@@ -45,8 +45,11 @@ function pickVoice() {
   return top[0] || pool[0];
 }
 
-export function speak(text, { rate, onend } = {}) {
+// auto: true for speech the app starts on its own (a card opening, a reply arriving).
+// It never plays when "Lecture automatique" is off or the app isn't on screen.
+export function speak(text, { rate, onend, auto = false } = {}) {
   if (!synth) return;
+  if (auto && (S().settings.autoplay === false || document.visibilityState !== 'visible')) return;
   synth.cancel();
   const clean = text.replace(/<[^>]+>/g, '').replace(/[😂👀🍻]/gu, '');
   const u = new SpeechSynthesisUtterance(clean);
@@ -57,6 +60,9 @@ export function speak(text, { rate, onend } = {}) {
   synth.speak(u);
 }
 export const stopSpeaking = () => synth && synth.cancel();
+// Leaving the app (home screen, lock, another app) always stops any speech.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') stopSpeaking(); });
+window.addEventListener('pagehide', () => stopSpeaking());
 
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 export const canListen = !!Rec;
