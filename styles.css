@@ -244,3 +244,14 @@ input[type=date] { width: 100%; border: 1px solid var(--line); border-radius: 16
 .stage { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
 .stage.recog { background: var(--bleu-soft); } .stage.prod { background: var(--peche); } .stage.fix { background: var(--rose); }
 .chip.peche { background: var(--peche); color: #9A4F2C; }
+
+/* v1.3 English subtitles + level */
+.tr { display: block; font-family: 'DM Sans', system-ui, sans-serif; font-style: italic; font-weight: 400; font-size: 11.5px; line-height: 1.25; letter-spacing: 0; text-transform: none; color: var(--muted); opacity: .9; margin-top: 1px; white-space: normal; }
+h1 > .tr { font-size: 14px; margin-top: 2px; } h2 > .tr, h3 > .tr { font-size: 12.5px; }
+.tr-in { display: inline; font-size: .85em; opacity: .75; }
+.tr-wrap { flex-wrap: wrap; } .tr-wrap > .tr { flex-basis: 100%; text-align: inherit; }
+.btn > .tr, button > .tr { color: inherit; opacity: .65; }
+.tabs a .tr { font-size: 9.5px; margin-top: -1px; }
+.ladder { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 14px 0 6px; }
+.ladder div { height: 34px; border-radius: 10px; background: var(--line); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; color: var(--muted); }
+.ladder .past { background: var(--sauge); color: var(--ink); } .ladder .now { background: var(--ink); color: #fff; }

@@ -5,6 +5,7 @@ import * as ai from './ai.js';
 import { speak, stopSpeaking, canListen, listen, similarity, diffWords, frVoices } from './speech.js';
 import { VAPID_PUBLIC } from './config.js';
 import { GUIDE } from './guide.js';
+import * as gloss from './gloss.js';
 
 const app = document.getElementById('app');
 const tabs = document.getElementById('tabs');
@@ -40,6 +41,16 @@ function render(html, tab) {
   window.scrollTo(0, 0);
   setTab(tab);
 }
+// English subtitles under the app's French, fading as your level goes up.
+const glossCfg = () => ({ mode: S().settings.gloss || 'auto', lvl: gloss.levelNum(st.currentCefr()) });
+let glossQueued = false;
+function glossNow(reset) {
+  glossQueued = false;
+  const { mode, lvl } = glossCfg();
+  if (reset) { gloss.clear(app); gloss.clear(tabs); }
+  gloss.apply(app, mode, lvl); gloss.apply(tabs, mode, lvl);
+}
+new MutationObserver(() => { if (!glossQueued) { glossQueued = true; queueMicrotask(() => glossNow()); } }).observe(app, { childList: true, subtree: true, characterData: true });
 function setTab(tab) {
   tabs.classList.toggle('hidden', !tab);
   $$('a', tabs).forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
@@ -85,7 +96,7 @@ function viewHome() {
   const bilanDue = st.bilanDue();
   render(`
     <div class="row between"><div class="tricolore"></div><a href="#/settings" class="icon-btn" aria-label="Réglages" style="margin-top:-14px">${I.gear}</a></div>
-    <div class="tiny">${JOURS[d.getDay()]} ${d.getDate()} ${MOIS[d.getMonth()]}</div>
+    <div class="row between"><div class="tiny">${JOURS[d.getDay()]} ${d.getDate()} ${MOIS[d.getMonth()]}</div><a class="chip ciel" href="#/me" style="text-decoration:none">Niveau ${esc(st.currentCefr() || '?')}</a></div>
     <h1 style="margin-top:4px">${hello}${name}.</h1>
     <p class="muted" style="margin:6px 0 0">T'as combien de temps ?</p>
     <div class="times">
@@ -820,6 +831,7 @@ function viewBilanResult(idx) {
     ${topBar('Ton bilan', '#/me')}
     <div class="card tint-ciel"><div class="tiny">${new Date(b.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}</div>
       <div class="row between" style="margin-top:4px"><h1>${esc(b.cefr)}</h1></div><p style="margin:8px 0 14px">${esc(b.summary)}</p>${bars(b.scores)}</div>
+    ${(() => { const prev = S().bilans.slice(+idx + 1).find(x => /[ABC][12]/.test(x.cefr || '')); return prev && gloss.levelNum(b.cefr) > gloss.levelNum(prev.cefr) ? `<div class="card tint-sauge"><b>🎉 Nouveau niveau !</b><p class="small" style="margin:4px 0 0" data-nogloss>${esc(prev.cefr)} → ${esc(b.cefr)}. Some English subtitles just went away: you don't need them anymore.</p></div>` : ''; })()}
     ${b.top?.length ? `<div class="card"><b>Tes 3 points à travailler</b>${b.top.map(t => `<div class="fix"><b>${esc(t.issue)}</b><div class="small"><span class="o">${esc(t.example)}</span> → <span class="f">${esc(t.fix)}</span></div></div>`).join('')}</div>` : ''}
     ${b.focus?.length ? `<div class="card tint-sauge"><b>Cette semaine</b><ul style="padding-left:18px;margin:8px 0 0">${b.focus.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
     ${b.pending ? `<div class="card tint-beurre"><b>⏳ Partie écrite en attente</b><p class="small" style="margin:4px 0 10px">Elle sera corrigée automatiquement dès que t'auras du réseau.</p><button class="btn small" id="gradenow" ${ai.online() ? '' : 'disabled'}>Corriger maintenant</button></div>` : ''}
@@ -829,6 +841,17 @@ function viewBilanResult(idx) {
 }
 
 // ================= ME
+const LADDER = ['A1', 'A2', 'B1', 'B2', 'C1'];
+function levelCard(s) {
+  const cur = st.currentCefr(), n = gloss.levelNum(cur), mode = s.settings.gloss || 'auto';
+  const r = gloss.remaining(n), nxt = gloss.remaining(n + 1);
+  return `<div class="card">
+    <div class="row between"><b>Ton niveau</b><span class="small muted">${cur ? esc(cur) : 'Pas encore mesuré'}</span></div>
+    <div class="ladder">${LADDER.map((l, i) => `<div class="${i + 1 < n ? 'past' : i + 1 === n && cur ? 'now' : ''}"><span>${l}</span></div>`).join('')}</div>
+    <p class="small muted" style="margin:10px 0 0" data-nogloss>Your level comes from <b>Le Bilan</b>, the weekly check-in (~8 min).
+      ${mode === 'auto' ? `English subtitles showing: <b>${r.now}</b>${n < 4 ? `; at ${LADDER[n]} it drops to ${nxt.now}` : ''}.` : mode === 'always' ? 'English subtitles: always on.' : 'English subtitles: off.'}</p>
+  </div>`;
+}
 function viewMe() {
   const s = S();
   const b = s.bilans[0];
@@ -838,8 +861,9 @@ function viewMe() {
   render(`
     <div class="row between"><div class="tricolore"></div><a href="#/settings" class="icon-btn" aria-label="Réglages" style="margin-top:-14px">${I.gear}</a></div>
     <h1>Moi</h1>
-    <div class="grid2" style="margin:16px 0 14px">
-      <div class="card flat tint-peche" style="margin:0"><div class="tiny">Niveau</div><div class="big-fr">${b ? esc(b.cefr) : '?'}</div></div>
+    ${levelCard(s)}
+    <div class="grid2" style="margin:0 0 14px">
+      <div class="card flat tint-peche" style="margin:0"><div class="tiny">Cartes</div><div class="big-fr">${Object.keys(s.cards).length}</div></div>
       <div class="card flat tint-sauge" style="margin:0"><div class="tiny">Activités</div><div class="big-fr">${total}</div></div>
     </div>
     <div class="card">
@@ -875,6 +899,8 @@ function viewSettings() {
       <label class="field"><span>Quelques infos sur toi (pour des exemples perso)</span><textarea id="about" style="min-height:80px" placeholder="ex : j'habite en Californie, j'aime le foot américain et la cuisine…">${esc(s.about)}</textarea></label>
       <label class="field"><span>Argot & gros mots dans les exercices</span>
         <select id="slang"><option value="2" ${s.slangLevel == 2 ? 'selected' : ''}>Familier seulement</option><option value="3" ${s.slangLevel == 3 ? 'selected' : ''}>+ argot</option><option value="4" ${s.slangLevel == 4 ? 'selected' : ''}>+ gros mots</option><option value="5" ${s.slangLevel == 5 ? 'selected' : ''}>Tout (même les insultes)</option></select></label>
+      <label class="field"><span>Sous-titres anglais</span>
+        <select id="glossm"><option value="auto" ${(s.gloss || 'auto') === 'auto' ? 'selected' : ''}>Selon mon niveau · based on my level</option><option value="always" ${s.gloss === 'always' ? 'selected' : ''}>Toujours · always</option><option value="never" ${s.gloss === 'never' ? 'selected' : ''}>Jamais · never</option></select></label>
     </div>
     <div class="card">
       <b>Clé API Claude</b>
@@ -908,6 +934,7 @@ function viewSettings() {
   $('#name').onchange = e => set('name', e.target.value.trim());
   $('#about').onchange = e => set('about', e.target.value.trim());
   $('#slang').onchange = e => set('slangLevel', +e.target.value);
+  $('#glossm').onchange = e => { set('gloss', e.target.value); glossNow(true); };
   $('#key').onchange = e => { set('apiKey', e.target.value.replace(/\s+/g, '')); update(x => { delete x.flags.keyBad; delete x.flags.credits; delete x.flags.keyOk; }); };
   $('#kexp').onchange = e => set('keyExpires', e.target.value);
   $('#voice').onchange = e => set('voice', e.target.value);

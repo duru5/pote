@@ -4,7 +4,7 @@ const KEY = 'pote.v1';
 const DAY = 86400000;
 
 const fresh = () => ({
-  settings: { apiKey: '', name: '', about: '', voice: '', rate: 0.95, slangLevel: 5, keyExpires: '' },
+  settings: { apiKey: '', name: '', about: '', voice: '', rate: 0.95, slangLevel: 5, keyExpires: '', gloss: 'auto' },
   flags: {},        // keyOk, keyBad, credits: timestamps; guideSeen
   pendingBilan: null,
   cards: {},        // id -> {id, kind: vocab|fix, stage: recog|prod, fr, en, ex, exEn, note, reg, src, due, ivl, ease, reps, lapses, added}
@@ -167,6 +167,7 @@ export function weekDays() {
   return out;
 }
 
+export const currentCefr = () => (state.bilans.find(b => /[ABC][12]/.test(b.cefr || '')) || {}).cefr || '';
 export function bilanDue() {
   const last = state.bilans[0];
   if (!last) return true; // first one any time

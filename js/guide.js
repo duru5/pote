@@ -81,6 +81,18 @@ export const GUIDE = `
   <p style="margin-bottom:0">Don't prep for it and don't look things up. It's a thermometer, not an exam.</p>
 </div>
 
+<div class="card tint-beurre">
+  <h3>🇬🇧 Les sous-titres (English subtitles)</h3>
+  <p>The app's own French (titles, buttons, instructions) has a small <i>English line in italics</i> underneath. They're training wheels, and they <b>come off as you level up</b>:</p>
+  <ul class="guide-list">
+    <li><b>A1</b> (or before your first Bilan): everything is subtitled.</li>
+    <li><b>A2</b>: the basic words go (<i>Suivant, Retour, Moi, Écoute…</i>).</li>
+    <li><b>B1</b>: most titles and buttons go; only the longer instructions stay.</li>
+    <li><b>B2</b>: no more English. T'es chez toi.</li>
+  </ul>
+  <p style="margin-bottom:0">Your level comes from <b>Le Bilan</b>, so doing it weekly is what moves you up. See where you stand in <b>Moi → Ton niveau</b>. Prefer them always on, or off? <b>Réglages → Sous-titres anglais</b>. The French you're <i>learning</i> (words, readings, chats) never gets these. That's the point.</p>
+</div>
+
 <div class="card">
   <h3>✈️ Hors ligne (plane mode)</h3>
   <p>Works with <b>no internet</b>:</p>
