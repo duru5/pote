@@ -7,7 +7,7 @@ const fresh = () => ({
   settings: { apiKey: '', name: '', about: '', voice: '', rate: 0.95, slangLevel: 5, keyExpires: '' },
   flags: {},        // keyOk, keyBad, credits: timestamps; guideSeen
   pendingBilan: null,
-  cards: {},        // id -> {id, fr, en, ex, exEn, note, reg, src, due, ivl, ease, reps, lapses, added}
+  cards: {},        // id -> {id, kind: vocab|fix, stage: recog|prod, fr, en, ex, exEn, note, reg, src, due, ivl, ease, reps, lapses, added}
   mistakes: [],     // {id, date, original, fixed, why, tag, hits, fixedCount}
   journal: [],      // {id, date, text, result}
   convos: [],       // {id, date, scenario, turns, debrief}
@@ -15,6 +15,7 @@ const fresh = () => ({
   days: {},         // 'YYYY-MM-DD' -> number of activities done
   done: {},         // lesson id -> date
   seenSlang: [],
+  blocked: [],      // ids you never want to see ('Pas pour moi')
   startedAt: Date.now(),
 });
 
@@ -46,46 +47,111 @@ export const uid = () => Math.random().toString(36).slice(2, 10);
 
 export function tick(n = 1) { update(s => { const k = today(); s.days[k] = (s.days[k] || 0) + n; }); }
 
-// ---- Spaced repetition (SM-2 style, gentle). grade: 0 again, 1 hard, 2 good, 3 easy
-export function addCard(item, src = 'slang') {
+// ---- Spaced repetition (SM-2 style, gentle). grade: 0 raté, 1 dur, 2 bien, 3 facile
+// Every expression goes through two stages:
+//   'recog' : see the French, remember what it means (your strength)
+//   'prod'  : see the meaning/situation, say or type the French (your goal)
+// A card moves from recog to prod once you remember it for 4+ days.
+// Mistake cards (kind 'fix') show what you wrote and ask for the correction.
+const HOUR = 3600000, MIN = 60000;
+export const PROMOTE_DAYS = 4;
+
+export function addCard(item, src = 'slang', { known = false } = {}) {
   if (state.cards[item.id]) return false;
+  if ((state.blocked || []).includes(item.id)) return false;
   update(s => {
-    s.cards[item.id] = { id: item.id, fr: item.fr, en: item.en, ex: item.ex || '', exEn: item.exEn || '', note: item.note || '', reg: item.reg || 1, src,
-      due: Date.now() + 6 * 3600000, ivl: 0, ease: 2.4, reps: 0, lapses: 0, added: Date.now() };
+    s.cards[item.id] = { id: item.id, kind: 'vocab', fr: item.fr, en: item.en, ex: item.ex || '', exEn: item.exEn || '', note: item.note || '', reg: item.reg || 1, src,
+      stage: known ? 'prod' : 'recog', due: Date.now() + (known ? 2 * DAY : 6 * HOUR), ivl: 0, ease: 2.4, reps: 0, lapses: 0, added: Date.now() };
   });
   return true;
 }
 export function hasCard(id) { return !!state.cards[id]; }
 export function removeCard(id) { update(s => { delete s.cards[id]; }); }
+export function blockItem(id) { update(s => { s.blocked = [...new Set([...(s.blocked || []), id])]; delete s.cards[id]; }); }
+export const isBlocked = id => (state.blocked || []).includes(id);
+
+// Pure scheduling: what would happen to card c with this grade.
+export function schedule(c, grade) {
+  const n = { ...c };
+  if (grade === 0) { n.lapses = (c.lapses || 0) + 1; n.reps = 0; n.ivl = 0; n.ease = Math.max(1.3, c.ease - 0.2); n.delay = 10 * MIN; return n; }
+  n.reps = c.reps + 1;
+  if (n.reps === 1) n.ivl = grade === 3 ? 3 : 1;
+  else if (n.reps === 2) n.ivl = grade === 3 ? 7 : grade === 1 ? 2 : 4;
+  else n.ivl = Math.max(c.ivl + 1, Math.round(c.ivl * (grade === 1 ? 1.2 : grade === 3 ? c.ease * 1.3 : c.ease)));
+  n.ease = Math.max(1.3, c.ease + (grade === 1 ? -0.15 : grade === 3 ? 0.15 : 0));
+  n.delay = n.ivl * DAY;
+  // Promotion: you reliably recognise it, now learn to say it (starts fresh, back tomorrow).
+  if (c.kind !== 'fix' && c.stage === 'recog' && n.ivl >= PROMOTE_DAYS) { n.stage = 'prod'; n.reps = 0; n.ivl = 0; n.delay = DAY; n.promoted = true; }
+  return n;
+}
+export function delayLabel(ms) {
+  if (ms < HOUR) return `${Math.round(ms / MIN)} min`;
+  if (ms < DAY) return `${Math.round(ms / HOUR)} h`;
+  const d = Math.round(ms / DAY);
+  return d < 31 ? `${d} j` : `${Math.round(d / 30)} mois`;
+}
+export const previewLabel = (c, grade) => { const n = schedule(c, grade); return n.promoted ? '↑ niv. 2' : delayLabel(n.delay); };
 
 export function review(id, grade) {
+  let out = {};
   update(s => {
     const c = s.cards[id]; if (!c) return;
-    if (grade === 0) { c.lapses++; c.reps = 0; c.ivl = 0; c.ease = Math.max(1.3, c.ease - 0.2); c.due = Date.now() + 10 * 60000; return; }
-    c.reps++;
-    if (c.reps === 1) c.ivl = grade === 3 ? 3 : 1;
-    else if (c.reps === 2) c.ivl = grade === 3 ? 7 : grade === 1 ? 2 : 4;
-    else c.ivl = Math.round(c.ivl * (grade === 1 ? 1.2 : grade === 3 ? c.ease * 1.3 : c.ease));
-    c.ease = Math.max(1.3, c.ease + (grade === 1 ? -0.15 : grade === 3 ? 0.15 : 0));
-    c.due = Date.now() + c.ivl * DAY;
+    const n = schedule(c, grade);
+    out = { promoted: !!n.promoted };
+    delete n.delay; delete n.promoted;
+    n.due = Date.now() + schedule(c, grade).delay;
+    n.last = Date.now();
+    s.cards[id] = n;
+    if (c.kind === 'fix') {
+      const m = s.mistakes.find(x => x.id === c.mistakeId);
+      if (m) { if (grade >= 2) m.fixedCount++; else m.hits++; }
+    }
   });
+  return out;
 }
 export const dueCards = () => Object.values(state.cards).filter(c => c.due <= Date.now()).sort((a, b) => a.due - b.due);
+export function deckStats() {
+  const cs = Object.values(state.cards);
+  return { total: cs.length, recog: cs.filter(c => c.kind !== 'fix' && c.stage === 'recog').length, prod: cs.filter(c => c.kind !== 'fix' && c.stage === 'prod').length,
+    fix: cs.filter(c => c.kind === 'fix').length, due: cs.filter(c => c.due <= Date.now()).length,
+    solid: cs.filter(c => c.stage === 'prod' && c.ivl >= 21).length };
+}
 
-// ---- Error profile
+// ---- Error profile. Every new mistake also becomes a 'fix' card, so it comes back until it's fixed.
+function mistakeCard(s, m) {
+  const id = 'm' + m.id;
+  if (s.cards[id]) return;
+  s.cards[id] = { id, kind: 'fix', mistakeId: m.id, orig: m.original, fr: m.fixed, en: m.why || '', note: m.tag, reg: 1, src: m.source || 'mistake',
+    stage: 'prod', due: Date.now() + 20 * HOUR, ivl: 0, ease: 2.2, reps: 0, lapses: 0, added: Date.now() };
+}
 export function logMistakes(list, source) {
   update(s => {
     for (const m of list) {
       if (!m.original || !m.fixed || m.original.trim() === m.fixed.trim()) continue;
       const dup = s.mistakes.find(x => x.original.toLowerCase() === m.original.toLowerCase());
-      if (dup) { dup.hits++; continue; }
-      s.mistakes.unshift({ id: uid(), date: Date.now(), original: m.original, fixed: m.fixed, why: m.why || '', tag: m.tag || 'autre', hits: 1, fixedCount: 0, source });
+      if (dup) { dup.hits++; const c = s.cards['m' + dup.id]; if (c) { c.due = Math.min(c.due, Date.now() + DAY); } else mistakeCard(s, dup); continue; }
+      const nm = { id: uid(), date: Date.now(), original: m.original, fixed: m.fixed, why: m.why || '', tag: m.tag || 'autre', hits: 1, fixedCount: 0, source };
+      s.mistakes.unshift(nm);
+      mistakeCard(s, nm);
     }
     s.mistakes = s.mistakes.slice(0, 300);
   });
 }
-export function mistakeFixed(id, ok) {
-  update(s => { const m = s.mistakes.find(x => x.id === id); if (m) { if (ok) m.fixedCount++; else m.hits++; } });
+// One-time upgrade of data saved by v1.0/v1.1.
+export function migrateCards(lookup) {
+  if (state.cardsVersion === 2) return;
+  update(s => {
+    for (const c of Object.values(s.cards)) { c.kind = c.kind || 'vocab'; c.stage = c.stage || (c.ivl >= PROMOTE_DAYS ? 'prod' : 'recog'); }
+    // "Je connais" used to drop words for good: bring them back as words to practise saying.
+    for (const id of s.seenSlang || []) {
+      if (s.cards[id]) continue;
+      const it = lookup(id); if (!it) continue;
+      s.cards[id] = { id, kind: 'vocab', fr: it.fr, en: it.en, ex: it.ex || '', exEn: it.exEn || '', note: it.note || '', reg: it.reg || 1, src: 'slang',
+        stage: 'prod', due: Date.now() + 2 * DAY, ivl: 0, ease: 2.4, reps: 0, lapses: 0, added: Date.now() };
+    }
+    for (const m of s.mistakes.filter(x => x.fixedCount < 2).slice(0, 25)) mistakeCard(s, m);
+    s.cardsVersion = 2;
+  });
 }
 export function topTags(n = 5) {
   const counts = {};

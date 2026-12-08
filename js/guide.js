@@ -19,13 +19,19 @@ export const GUIDE = `
 
 <div class="card tint-sauge">
   <h3>⏱️ Les sessions (2 · 5 · 10 min)</h3>
-  <p>Each session mixes small drills:</p>
+  <p>Each session starts with <b>what's about to slip</b> (your reviews), then tops up with something new. A 2-minute session is almost all review, with at most one new expression.</p>
   <ul class="guide-list">
-    <li><b>Nouveau</b>: a new expression. Tap <b>+ Mon deck</b> if you want it to come back; <b>Je connais</b> if you already know it.</li>
-    <li><b>Révision</b>: your deck comes back at smart intervals. Be honest: <i>Raté · Dur · Bien · Facile</i>. Honest = faster learning.</li>
+    <li><b>Nouveau</b>: a new expression. It goes into your deck either way. The only question is where it starts:
+      <i>Nouveau pour moi</i> = learn it from scratch; <i>Je connaissais</i> = skip ahead, Pote will just check you can <i>say</i> it in a couple of days. <i>Pas pour moi</i> (small link) removes it for good: use it rarely.</li>
+    <li><b>Tu te souviens ?</b> (niveau 1): you see the French, remember what it means.</li>
+    <li><b>À toi de le dire</b> (niveau 2): you see the English, you type it or say it in French. This is the part that fixes “forming thoughts is hard”. A word graduates here once you've recognised it for 4+ days.</li>
+    <li><b>Corrige-toi</b>: every mistake from your Brouillon, conversations or Bilan becomes its own card, and keeps coming back until you write it right.</li>
+  </ul>
+  <p class="small"><b>What the buttons do:</b> each one shows when you'll see the card again, e.g. <i>Raté · 10 min</i>, <i>Bien · 4 j</i>. Raté brings it back today; Dur, a bit sooner; Bien, on schedule; Facile, much later. When you type an answer, Pote outlines the button it suggests. Be honest: “Raté” is the algorithm doing its job, not failure.</p>
+  <p>Also in the mix:</p>
+  <ul class="guide-list">
     <li><b>Comment on dit ?</b>: an English situation, you answer in French. Approximate is fine, Pote grades it.</li>
     <li><b>Écoute</b>: listen and type. Accents and punctuation don't count. Use <i>Lentement</i> as much as you want.</li>
-    <li><b>Corrige-toi</b>: a sentence <i>you</i> wrote wrong earlier. This is where your mistakes actually get fixed.</li>
     <li><b>Grammaire de poche</b>: one idea in 60 seconds, then a quick question.</li>
     <li><b>Répète</b>: say it out loud and the phone checks what it heard. Mumbling counts as cheating. 😉</li>
   </ul>

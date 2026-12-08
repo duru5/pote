@@ -127,40 +127,46 @@ function viewHome() {
 function buildSession(mins, only) {
   if (only) return [makeItem(only)].filter(Boolean);
   const n = mins <= 2 ? 4 : mins <= 5 ? 8 : 14;
-  const items = [];
-  const due = st.dueCards();
-  const nReview = Math.min(due.length, Math.round(n * 0.35));
-  due.slice(0, nReview).forEach(c => items.push({ type: 'card', card: c }));
-  const plan = mins <= 2 ? ['new', 'say', 'listen', 'fix'] : mins <= 5 ? ['new', 'say', 'listen', 'fix', 'grammar', 'new', 'say', 'speak'] : ['new', 'new', 'say', 'listen', 'fix', 'grammar', 'say', 'listen', 'speak', 'new', 'fix', 'say', 'grammar', 'listen'];
-  for (const t of plan) { if (items.length >= n) break; const it = makeItem(t, items); if (it) items.push(it); }
-  while (items.length < n) { const it = makeItem(pick(['new', 'listen', 'say']), items); if (!it) break; items.push(it); }
-  const head = items.filter(i => i.type === 'new'), rest = shuffle(items.filter(i => i.type !== 'new'));
-  return [...head.slice(0, 1), ...shuffle([...head.slice(1), ...rest])];
+  // Reviews first: what's about to slip matters more than something new.
+  const maxRev = mins <= 2 ? n - 1 : Math.round(n * (mins <= 5 ? 0.6 : 0.5));
+  const maxNew = mins <= 2 ? 1 : mins <= 5 ? 2 : 3;
+  const items = st.dueCards().slice(0, maxRev).map(c => ({ type: 'card', card: c, key: 'c' + c.id }));
+  let nNew = 0;
+  const add = t => {
+    if (items.length >= n || (t === 'new' && nNew >= maxNew)) return;
+    const it = makeItem(t, items); if (!it) return;
+    items.push(it); if (it.type === 'new') nNew++;
+  };
+  const plan = mins <= 2 ? ['new', 'say', 'listen'] : mins <= 5 ? ['new', 'say', 'listen', 'grammar', 'new', 'speak', 'say'] : ['new', 'say', 'listen', 'grammar', 'new', 'say', 'listen', 'speak', 'new', 'grammar', 'say', 'listen'];
+  plan.forEach(add);
+  for (let k = 0; items.length < n && k < 20; k++) add(pick(['listen', 'say', 'new']));
+  const reviews = items.filter(i => i.type === 'card'), rest = shuffle(items.filter(i => i.type !== 'card'));
+  // Start with a review (warm-up), then mix.
+  return [...reviews.slice(0, 1), ...shuffle([...reviews.slice(1), ...rest])];
 }
 function makeItem(type, existing = []) {
   const used = new Set(existing.map(i => i.key));
   const s = S();
   const fresh = (arr, keyf) => arr.filter(x => !used.has(keyf(x)));
   if (type === 'new') {
-    const pool = fresh(ALL_VOCAB.filter(v => !st.hasCard(v.id) && !s.seenSlang.includes(v.id) && v.reg <= s.settings.slangLevel), v => 'n' + v.id);
+    const pool = fresh(ALL_VOCAB.filter(v => !st.hasCard(v.id) && !st.isBlocked(v.id) && v.reg <= s.settings.slangLevel), v => 'n' + v.id);
     const lvlFirst = pool.filter(v => PHRASES.includes(v));
     const it = pick(lvlFirst.length && Math.random() < 0.55 ? lvlFirst : pool);
     return it && { type, item: it, key: 'n' + it.id };
   }
   if (type === 'say') { const lvl = (s.bilans[0]?.cefr || 'A2').startsWith('B') ? 3 : 2; const it = pick(fresh(SAY.filter(x => x.lvl <= lvl), x => 's' + x.id)); return it && { type, item: it, key: 's' + it.id }; }
   if (type === 'listen') { const it = pick(fresh(LISTEN, x => 'l' + x.id)); return it && { type, item: it, key: 'l' + it.id }; }
-  if (type === 'fix') { const it = pick(fresh(st.openMistakes(), x => 'f' + x.id)); return it ? { type, item: it, key: 'f' + it.id } : makeItem('say', existing); }
   if (type === 'grammar') { const it = pick(fresh(GRAMMAR, x => 'g' + x.id)); return it && { type, item: it, q: pick(it.quiz), key: 'g' + it.id }; }
   if (type === 'speak') {
     if (!canListen) return makeItem('listen', existing);
     const it = pick(fresh(LISTEN.filter(x => x.lvl <= 2), x => 'k' + x.id)); return it && { type, item: it, key: 'k' + it.id };
   }
-  if (type === 'card') { const c = st.dueCards()[0]; return c && { type, card: c, key: 'c' + c.id }; }
+  if (type === 'card') { const c = st.dueCards().find(c => !used.has('c' + c.id)); return c && { type, card: c, key: 'c' + c.id }; }
   return null;
 }
 
 const KIND = {
-  card: ['Révision', 'ciel'], new: ['Nouveau', 'beurre'], say: ['Comment on dit ?', 'lavande'], listen: ['Écoute', 'sage'],
+  card: ['Tu te souviens ?', 'ciel'], prod: ['À toi de le dire', 'peche'], new: ['Nouveau', 'beurre'], say: ['Comment on dit ?', 'lavande'], listen: ['Écoute', 'sage'],
   fix: ['Corrige-toi', 'rose'], grammar: ['Grammaire de poche', 'ciel'], speak: ['Répète', 'sage'],
 };
 
@@ -171,7 +177,7 @@ function viewSession(mins, only) {
   const next = (ok) => { if (ok) score++; st.tick(); i++; i < items.length ? step() : finish(); };
   const step = () => {
     const it = items[i];
-    const [label, tone] = KIND[it.type];
+    const [label, tone] = it.type === 'card' ? (it.card.kind === 'fix' ? KIND.fix : it.card.stage === 'prod' ? KIND.prod : KIND.card) : KIND[it.type];
     render(`
       <div class="top"><a class="back" href="#/" aria-label="Quitter">${I.back}</a><div class="progress"><i style="width:${(i / items.length) * 100}%"></i></div><span class="small muted">${i + 1}/${items.length}</span></div>
       <div class="card drill" id="drill"><div class="kind"><span class="chip ${tone}">${label}</span></div><div id="dbody" style="display:flex;flex-direction:column;flex:1"></div></div>`);
@@ -198,18 +204,77 @@ function viewSession(mins, only) {
 const DRILLS = {
   card(it, el, next) {
     const c = it.card;
+    const grades = `<div class="grades hidden" id="grades">${['Raté', 'Dur', 'Bien', 'Facile'].map((l, g) => `<button class="g${g}" data-g="${g}">${l}<small>${st.previewLabel(c, g)}</small></button>`).join('')}</div>`;
+    const ex = c.ex ? `<div class="ex"><div class="fr">${esc(c.ex)} ${speakBtn(c.ex, 'tiny-btn')}</div><div class="en">${esc(c.exEn)}</div></div>` : '';
+    const showGrades = suggest => {
+      $('#grades', el).classList.remove('hidden');
+      if (suggest != null) $(`#grades [data-g="${suggest}"]`, el).classList.add('suggest');
+    };
+    const bind = () => $$('#grades button', el).forEach(b => b.onclick = () => {
+      const g = +b.dataset.g; const r = st.review(c.id, g);
+      if (r.promoted) toast('↑ Niveau 2 : maintenant tu vas le dire toi-même');
+      next(g >= 2);
+    });
+    if (c.kind === 'fix') {
+      el.innerHTML = `
+        <p style="margin:0" class="small muted">Tu avais écrit :</p>
+        <div class="big-fr" style="font-size:24px;margin:8px 0 4px">« ${esc(c.orig)} »</div>
+        <p class="small" style="margin:0 0 12px">Corrige-le.</p>
+        <textarea id="ans" style="min-height:80px" autocapitalize="off" spellcheck="false">${esc(c.orig)}</textarea>
+        <div id="fb"></div>
+        <div class="next-bar" id="reveal"><button class="btn block">Vérifier</button></div>${grades}`;
+      $('#reveal button', el).onclick = () => {
+        const a = $('#ans', el).value.trim();
+        const toFix = similarity(c.fr, a), toOrig = similarity(c.orig, a);
+        const ok = toFix >= 0.85 && toFix > toOrig;
+        $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'mid'}"><b>${ok ? 'Bien vu !' : 'La bonne version :'}</b><div class="row"><div class="natural" style="flex:1">${esc(c.fr)}</div>${speakBtn(c.fr)}</div><div class="small">${esc(c.en)}</div></div>`;
+        $('#reveal', el).classList.add('hidden'); showGrades(ok ? 2 : 0); speak(c.fr);
+      };
+      return bind();
+    }
+    if (c.stage === 'prod') {
+      el.innerHTML = `
+        <div class="row between">${regChip(c.reg)}</div>
+        <p class="small muted" style="margin:10px 0 2px">Comment tu dis :</p>
+        <div class="big-en" style="font-size:22px;font-weight:600;color:var(--ink)">${esc(c.en)}</div>
+        <textarea id="ans" placeholder="En français…" style="min-height:70px;margin-top:14px" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+        ${canListen ? `<button class="btn small soft" id="mic" style="margin-top:8px">${I.mic.replace('<svg', '<svg width="16" height="16"')} Dis-le</button>` : ''}
+        <div id="back" class="hidden">
+          <div class="row" style="margin-top:14px"><div class="big-fr" style="flex:1">${esc(c.fr)}</div>${speakBtn(c.fr)}</div>
+          <div id="fb"></div>${ex}
+        </div>
+        <div class="next-bar grid2" id="reveal"><button class="btn soft" id="head">Dans ma tête</button><button class="btn" id="chk">Vérifier</button></div>${grades}`;
+      const reveal = typed => {
+        $('#back', el).classList.remove('hidden'); $('#reveal', el).classList.add('hidden');
+        let sug = null;
+        if (typed) {
+          const variants = c.fr.split(/\s+\/\s+/).map(v => v.replace(/\(e\)|\(s\)|…|\.\.\./g, ''));
+          const sim = Math.max(...variants.map(v => similarity(v, typed)));
+          sug = sim >= 0.9 ? 2 : sim >= 0.6 ? 1 : 0;
+          $('#fb', el).innerHTML = `<div class="small" style="margin-top:6px">${sug === 2 ? '✓ C\'est ça.' : sug === 1 ? 'Presque — compare bien.' : 'Pas encore — c\'est normal, c\'est le plus dur.'} <span class="muted">Toi : ${esc(typed)}</span></div>`;
+        }
+        showGrades(sug); speak(c.fr);
+      };
+      $('#chk', el).onclick = () => { const a = $('#ans', el).value.trim(); a ? reveal(a) : reveal(null); };
+      $('#head', el).onclick = () => reveal(null);
+      const mic = $('#mic', el);
+      if (mic) mic.onclick = async () => {
+        mic.disabled = true; mic.textContent = 'J\'écoute…';
+        try { const alts = await listen(); $('#ans', el).value = alts[0] || ''; reveal(alts[0] || null); }
+        catch { mic.disabled = false; mic.textContent = 'Réessaie'; }
+      };
+      return bind();
+    }
     el.innerHTML = `
       <div class="row"><div class="big-fr" style="flex:1">${esc(c.fr)}</div>${speakBtn(c.fr)}</div>
-      <div class="muted small" style="margin-top:6px">Tu te souviens ?</div>
+      <div class="muted small" style="margin-top:6px">Ça veut dire quoi ?</div>
       <div id="back" class="hidden">
-        <div class="big-en" style="margin-top:14px">${esc(c.en)}</div>
-        ${c.ex ? `<div class="ex"><div class="fr">${esc(c.ex)} ${speakBtn(c.ex, 'tiny-btn')}</div><div class="en">${esc(c.exEn)}</div></div>` : ''}
+        <div class="big-en" style="margin-top:14px">${esc(c.en)}</div>${ex}
       </div>
-      <div class="next-bar" id="reveal"><button class="btn block">Voir</button></div>
-      <div class="grades hidden" id="grades"><button class="g0" data-g="0">Raté</button><button class="g1" data-g="1">Dur</button><button class="g2" data-g="2">Bien</button><button class="g3" data-g="3">Facile</button></div>`;
+      <div class="next-bar" id="reveal"><button class="btn block">Voir</button></div>${grades}`;
     speak(c.fr);
-    $('#reveal button', el).onclick = () => { $('#back', el).classList.remove('hidden'); $('#reveal', el).classList.add('hidden'); $('#grades', el).classList.remove('hidden'); };
-    $$('#grades button', el).forEach(b => b.onclick = () => { const g = +b.dataset.g; st.review(c.id, g); next(g >= 2); });
+    $('#reveal button', el).onclick = () => { $('#back', el).classList.remove('hidden'); $('#reveal', el).classList.add('hidden'); showGrades(null); };
+    bind();
   },
   new(it, el, next) {
     const v = it.item;
@@ -219,11 +284,14 @@ const DRILLS = {
       <div class="big-en" style="margin-top:4px">${esc(v.en)}</div>
       <div class="ex"><div class="row"><div class="fr" style="flex:1">${esc(v.ex)}</div>${speakBtn(v.ex)}</div><div class="en">${esc(v.exEn)}</div></div>
       ${v.note ? `<p class="small muted">${esc(v.note)}</p>` : ''}
-      <div class="next-bar grid2"><button class="btn soft" id="know">Je connais</button><button class="btn" id="add">+ Mon deck</button></div>`;
+      <div class="next-bar stack-col">
+        <div class="grid2" style="width:100%"><button class="btn soft" id="know">Je connaissais</button><button class="btn" id="add">Nouveau pour moi</button></div>
+        <button class="linkish small" id="block">Pas pour moi — ne plus me le montrer</button>
+      </div>`;
     speak(v.fr);
-    const seen = () => update(s => { if (!s.seenSlang.includes(v.id)) s.seenSlang.push(v.id); });
-    $('#know', el).onclick = () => { seen(); next(true); };
-    $('#add', el).onclick = () => { seen(); st.addCard(v); next(true); };
+    $('#know', el).onclick = () => { st.addCard(v, 'slang', { known: true }); toast('On vérifiera que tu sais le dire'); next(true); };
+    $('#add', el).onclick = () => { st.addCard(v); next(true); };
+    $('#block', el).onclick = () => { st.blockItem(v.id); toast('Ok, il ne reviendra plus'); next(true); };
   },
   listen(it, el, next) {
     const x = it.item;
@@ -278,27 +346,6 @@ const DRILLS = {
           <div class="small">${esc(r.why)}</div></div>`;
         stage = 2; btn.disabled = false; btn.textContent = 'Suivant';
       } catch (e) { $('#fb', el).innerHTML = errorCard(e); btn.disabled = false; btn.textContent = 'Voir la réponse'; stage = 0; $('#go', el).onclick = selfRate; }
-    };
-  },
-  fix(it, el, next) {
-    const m = it.item;
-    const d = new Date(m.date);
-    el.innerHTML = `
-      <p style="margin:0" class="small muted">Tu as écrit ça le ${d.getDate()} ${MOIS[d.getMonth()]} :</p>
-      <div class="big-fr" style="font-size:24px;margin:8px 0 4px">« ${esc(m.original)} »</div>
-      <p class="small" style="margin:0 0 12px">Corrige-le.</p>
-      <textarea id="ans" style="min-height:80px">${esc(m.original)}</textarea>
-      <div id="fb"></div>
-      <div class="next-bar"><button class="btn block" id="go">Vérifier</button></div>`;
-    let done = false, ok = false;
-    $('#go', el).onclick = () => {
-      if (done) return next(ok);
-      const a = $('#ans', el).value.trim();
-      const toFix = similarity(m.fixed, a), toOrig = similarity(m.original, a);
-      ok = toFix >= 0.85 && toFix > toOrig; done = true;
-      st.mistakeFixed(m.id, ok);
-      $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'mid'}"><b>${ok ? 'Bien vu !' : 'On y est presque.'}</b><div class="row"><div class="natural" style="flex:1">${esc(m.fixed)}</div>${speakBtn(m.fixed)}</div><div class="small">${esc(m.why)}</div></div>`;
-      $('#go', el).textContent = 'Suivant';
     };
   },
   grammar(it, el, next) {
@@ -559,28 +606,29 @@ function viewRead(id) {
   });
 }
 
+const stageChip = c => c.kind === 'fix' ? '<span class="stage fix">erreur</span>' : c.stage === 'prod' ? '<span class="stage prod">à dire</span>' : '<span class="stage recog">à reconnaître</span>';
 function viewPack(which) {
   const s = S();
   let list, title, intro = '';
   if (which === 'phrases') { list = PHRASES; title = 'Les essentiels'; intro = 'Des phrases toutes faites. Apprends-les en bloc, pas mot par mot : c\'est le raccourci pour parler sans construire chaque phrase.'; }
   else if (which === 'argot') { list = SLANG.filter(x => x.pack !== 'gros'); title = 'Argot & verlan'; intro = 'Le verlan inverse les syllabes : fou → ouf, louche → chelou, énervé → vénère. Tout est à jour pour 2026.'; }
   else if (which === 'gros') { list = SLANG.filter(x => x.pack === 'gros'); title = 'Gros mots'; intro = 'Le registre compte plus que le mot. Entre potes, « putain » c\'est de la ponctuation. Devant un inconnu, préfère « mince ».'; }
-  else { list = Object.values(s.cards).sort((a, b) => b.added - a.added); title = 'Mon deck'; intro = list.length ? `${st.dueCards().length} à revoir maintenant.` : 'Vide pour l\'instant. Ajoute des mots avec ＋.'; }
+  else { const d = st.deckStats(); list = Object.values(s.cards).sort((a, b) => b.added - a.added); title = 'Mon deck'; intro = list.length ? `${d.due} à revoir maintenant · ${d.recog} à reconnaître · ${d.prod} à dire · ${d.fix} erreurs à corriger. Tout ce que tu croises arrive ici tout seul.` : 'Vide pour l\'instant. Fais une session : chaque expression vue arrive ici.'; }
   render(`
     ${topBar(title, '#/lessons')}
     <p class="muted" style="margin:-6px 0 14px">${esc(intro)}</p>
     ${which !== 'deck' ? `<button class="btn small soft" id="addall" style="margin-bottom:12px">＋ Tout ajouter à mon deck</button>` : ''}
     <div class="card" style="padding:4px 16px">${list.map(v => `
       <div class="slang">
-        <div class="head"><div class="fr">${esc(v.fr)}</div>${regChip(v.reg)}${speakBtn(v.fr)}${which === 'deck' ? `<button class="icon-btn" data-rm="${v.id}" aria-label="Retirer">✕</button>` : `<button class="icon-btn ${st.hasCard(v.id) ? 'on' : ''}" data-add="${v.id}" aria-label="Ajouter">${st.hasCard(v.id) ? '✓' : '＋'}</button>`}</div>
-        <div>${esc(v.en)}</div>
+        <div class="head"><div class="fr">${esc(v.fr)}</div>${which === 'deck' ? stageChip(v) : regChip(v.reg)}${speakBtn(v.fr)}${which === 'deck' ? `<button class="icon-btn" data-rm="${v.id}" aria-label="Retirer">✕</button>` : `<button class="icon-btn ${st.hasCard(v.id) ? 'on' : ''}" data-add="${v.id}" aria-label="Ajouter">${st.hasCard(v.id) ? '✓' : '＋'}</button>`}</div>
+        ${v.kind === 'fix' ? `<div class="small"><s class="muted">${esc(v.orig)}</s></div>` : ''}<div>${esc(v.en)}</div>
         ${v.ex ? `<div class="ex"><div class="fr">${esc(v.ex)}</div><div class="en">${esc(v.exEn)}</div></div>` : ''}
         ${v.note ? `<div class="note">${esc(v.note)}</div>` : ''}
       </div>`).join('') || '<div class="empty">—</div>'}</div>`, 'lessons');
   $$('[data-add]').forEach(b => b.onclick = () => {
     const v = byId(b.dataset.add);
     if (st.hasCard(v.id)) { st.removeCard(v.id); b.textContent = '＋'; b.classList.remove('on'); }
-    else { st.addCard(v); b.textContent = '✓'; b.classList.add('on'); }
+    else { if (st.isBlocked(v.id)) update(s => { s.blocked = s.blocked.filter(x => x !== v.id); }); st.addCard(v); b.textContent = '✓'; b.classList.add('on'); }
   });
   $$('[data-rm]').forEach(b => b.onclick = () => { st.removeCard(b.dataset.rm); viewPack('deck'); });
   const aa = $('#addall'); if (aa) aa.onclick = () => { let n = 0; list.forEach(v => { if (st.addCard(v)) n++; }); toast(`${n} ajouté${n > 1 ? 's' : ''}`); viewPack(which); };
@@ -807,7 +855,11 @@ function viewMe() {
       : '<p class="small muted">Rien encore. Écris un brouillon et Pote commencera à repérer tes habitudes.</p>'}
     </div>
     <div class="card"><div class="row between"><b>Mon deck</b><a href="#/pack/deck" class="small">Voir</a></div>
-      <p class="small muted" style="margin:6px 0 0">${Object.keys(s.cards).length} cartes · ${st.dueCards().length} à revoir · ${s.journal.length} brouillons · ${s.convos.length} conversations</p></div>
+      ${(d => `<div class="grid2" style="margin-top:12px;gap:8px;grid-template-columns:repeat(3,1fr)">
+        <div class="card flat tint-ciel" style="margin:0;padding:10px"><div class="tiny">À reconnaître</div><div class="big-fr">${d.recog}</div></div>
+        <div class="card flat" style="margin:0;padding:10px;background:var(--peche)"><div class="tiny">À dire</div><div class="big-fr">${d.prod}</div></div>
+        <div class="card flat tint-rose" style="margin:0;padding:10px"><div class="tiny">Erreurs</div><div class="big-fr">${d.fix}</div></div></div>
+      <p class="small muted" style="margin:10px 0 0">${d.due} à revoir · ${d.solid} solides (3 sem.+) · ${s.journal.length} brouillons · ${s.convos.length} conversations</p>`)(st.deckStats())}</div>
   `, 'me');
 }
 
@@ -972,6 +1024,7 @@ function route() {
     default: return viewHome();
   }
 }
+st.migrateCards(byId);
 window.addEventListener('hashchange', route);
 const refreshHome = () => { if (!location.hash || location.hash === '#/') viewHome(); };
 window.addEventListener('online', () => { refreshHome(); processQueue(); });
