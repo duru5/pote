@@ -4,7 +4,22 @@ const SDK_URL = '../vendor/anthropic-sdk.mjs';
 let Anthropic = null;
 import { S, update, topTags, openMistakes } from './store.js';
 
-const MODEL = 'claude-opus-5-5';
+const MODEL = 'claude-opus-5-5';      // grading, check-ins, debriefs, kits, stories
+const FAST = 'claude-sonnet-5-5';      // quick drill checks and chat turns: half the price
+// $ per million tokens (platform.claude.com pricing, Dec 2026). Used only for the cost estimate on Moi.
+const PRICE = { 'claude-opus-5-5': { in: 4, out: 20, cr: 0.2 }, 'claude-sonnet-5-5': { in: 2, out: 10, cr: 0.1 } };
+function logUsage(model, u) {
+  if (!u) return;
+  const r = PRICE[Object.keys(PRICE).find(k => String(model).startsWith(k))] || PRICE[MODEL];
+  const cost = ((u.input_tokens || 0) * r.in + (u.cache_creation_input_tokens || 0) * r.in * 1.25 + (u.cache_read_input_tokens || 0) * r.cr + (u.output_tokens || 0) * r.out) / 1e6;
+  const m = new Date().toISOString().slice(0, 7);
+  update(s => {
+    s.usage = s.usage || {};
+    const x = s.usage[m] || { cost: 0, calls: 0, tokens: 0 };
+    x.cost += cost; x.calls++; x.tokens += (u.input_tokens || 0) + (u.output_tokens || 0);
+    s.usage[m] = x;
+  });
+}
 let client = null, clientKey = '';
 
 export const hasKey = () => !!S().settings.apiKey;
@@ -50,15 +65,15 @@ ${st.name ? `- Name: ${st.name}.` : ''}${st.about ? `\n- About them (use for rel
 ${lastBilan ? `- Last weekly check-in: ${lastBilan.cefr}; focus areas: ${(lastBilan.focus || []).join('; ')}.` : ''}`;
 }
 
-async function ask({ system, messages, schema, effort = 'low', max_tokens = 8000 }) {
+async function ask({ system, messages, schema, effort = 'low', max_tokens = 8000, fast = false }) {
   const c = await getClient();
   const body = {
-    model: MODEL, max_tokens,
+    model: fast ? FAST : MODEL, max_tokens,
     system: system || persona(),
     messages,
     output_config: { effort, ...(schema ? { format: { type: 'json_schema', schema } } : {}) },
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
+    // Refusal fallback only on the main model (that's where it's documented); fast calls just retry as an error.
+    ...(fast ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }),
   };
   let res;
   try {
@@ -89,6 +104,7 @@ async function ask({ system, messages, schema, effort = 'low', max_tokens = 8000
     if (e instanceof Anthropic.APIError) throw new Error(`Erreur API (${e.status}): ${e.message}`);
     throw e;
   }
+  logUsage(res.model || body.model, res.usage);
   const f = S().flags || {};
   if (f.keyBad || f.credits || !f.keyOk) update(s => { s.flags = { ...(s.flags || {}), keyOk: Date.now() }; delete s.flags.keyBad; delete s.flags.credits; });
   if (res.stop_reason === 'refusal') throw new Error('Claude a refusé cette demande. Reformule ?');
@@ -138,7 +154,7 @@ const CHECK = obj({ verdict: { type: 'string', enum: ['parfait', 'presque', 'pas
 
 export async function checkAnswer(prompt, answer, models = []) {
   return ask({
-    schema: CHECK,
+    schema: CHECK, fast: true,
     messages: [{ role: 'user', content: `Mini-drill. The learner was asked: "${prompt}"
 ${models.length ? `Reference answers: ${models.join(' | ')}` : ''}
 Their answer: "${answer}"
@@ -158,7 +174,7 @@ Stay in character in French. Keep replies short (1–3 sentences) and spoken, at
 For each turn return: reply (in character, French), reply_en (English translation), correction (about the learner's LAST message only: needed=false if it was fine or it was not an attempt at French; otherwise the single most useful fix), suggestions (2 short things the learner could say next, in simple French).`;
   const messages = turns.map(t => ({ role: t.who === 'me' ? 'user' : 'assistant', content: t.text }));
   if (!messages.length || messages[0].role !== 'user') messages.unshift({ role: 'user', content: '(The scene starts. Say your opening line.)' });
-  return ask({ system, schema: CONVO, messages });
+  return ask({ system, schema: CONVO, messages, fast: true });
 }
 
 const DEBRIEF = obj({ summary: str, went_well: arr(str), work_on: arr(correction), phrases: arr(obj({ fr: str, en: str, note: str })), score: num });
@@ -211,9 +227,28 @@ export async function genStory(theme, lvl) {
   });
 }
 
+const KIT = obj({
+  title: str, intro: str,
+  phrases: arr(obj({ fr: str, en: str, note: str, reg: num })),
+  questions: arr(obj({ q: str, en: str, answer: str, answer_en: str })),
+  tips: arr(str),
+  scenario: obj({ title: str, sub: str, role: str, goal: str, opener: str }),
+});
+export async function genKit(situation, when, lvl) {
+  return ask({
+    effort: 'medium', schema: KIT, max_tokens: 12000,
+    messages: [{ role: 'user', content: `Build a "situation kit" so the learner is ready for this real upcoming moment: "${situation}"${when ? ` (when: ${when})` : ''}. Their level: ${lvl || 'A2'}. Modern spoken Paris French.
+title: short French title. intro: one chill English sentence about the vibe of this situation.
+phrases: 10 phrases they will most likely NEED to say, natural spoken French (not textbook), each with English, a short usage note, and reg (1 courant, 2 familier, 3 argot; no vulgar).
+questions: 5 questions people will probably ASK them in French, each with English, plus a simple model answer they could give (French + English), adapted to what you know about them.
+tips: 3 short cultural or practical tips in English (bise or not, tu or vous, timing, what to bring…).
+scenario: a role-play to rehearse it: title (French), sub (English, one line), role (who you play, in French, with personality and tu/vous), goal (English), opener (the character's first line in French).` }],
+  });
+}
+
 export async function askPote(question) {
   return ask({
-    effort: 'low', max_tokens: 4000,
+    effort: 'low', max_tokens: 4000, fast: true,
     messages: [{ role: 'user', content: `${question}\n\n(Answer as Pote: short and practical, examples in natural spoken French with English, register labels on any slang. Plain text, no markdown headers; you may use short lines.)` }],
   });
 }

@@ -2,10 +2,13 @@ import { PHRASES, SLANG, SAY, LISTEN, GRAMMAR, READINGS, SCENARIOS, WRITE_PROMPT
 import * as st from './store.js';
 import { S, update, today, uid } from './store.js';
 import * as ai from './ai.js';
-import { speak, stopSpeaking, canListen, listen, similarity, diffWords, frVoices, sortedVoices, voiceKey, voiceLabel, voiceQuality } from './speech.js';
+import { speak, stopSpeaking, canListen, listen, similarity, diffWords, norm, frVoices, sortedVoices, voiceKey, voiceLabel, voiceQuality } from './speech.js';
 import { VAPID_PUBLIC } from './config.js';
 import { GUIDE } from './guide.js';
 import * as gloss from './gloss.js';
+import { DIALOGUES } from './dialogues.js';
+import { SOURCES, TOPICS } from './ecoute.js';
+import { VERBS, TENSES, PRON, PRON_EN, conj, variants } from './verbs.js';
 
 const app = document.getElementById('app');
 const tabs = document.getElementById('tabs');
@@ -41,6 +44,14 @@ function render(html, tab) {
   window.scrollTo(0, 0);
   setTab(tab);
 }
+// Active minutes per day, for the progress dashboard.
+let lastTouch = Date.now();
+['pointerdown', 'keydown', 'scroll'].forEach(ev => document.addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true }));
+setInterval(() => {
+  if (document.visibilityState !== 'visible' || Date.now() - lastTouch > 120000) return;
+  update(s => { s.mins = s.mins || {}; const d = today(); s.mins[d] = Math.round(((s.mins[d] || 0) + 0.5) * 10) / 10; });
+}, 30000);
+
 // English subtitles under the app's French, fading as your level goes up.
 const glossCfg = () => ({ mode: S().settings.gloss || 'auto', lvl: gloss.levelNum(st.currentCefr()) });
 let glossQueued = false;
@@ -148,7 +159,7 @@ function buildSession(mins, only) {
     const it = makeItem(t, items); if (!it) return;
     items.push(it); if (it.type === 'new') nNew++;
   };
-  const plan = mins <= 2 ? ['new', 'say', 'listen'] : mins <= 5 ? ['new', 'say', 'listen', 'grammar', 'new', 'speak', 'say'] : ['new', 'say', 'listen', 'grammar', 'new', 'say', 'listen', 'speak', 'new', 'grammar', 'say', 'listen'];
+  const plan = mins <= 2 ? ['new', 'say', 'verb'] : mins <= 5 ? ['new', 'verb', 'say', 'listen', 'grammar', 'new', 'speak', 'say'] : ['new', 'verb', 'say', 'listen', 'grammar', 'new', 'say', 'verb', 'listen', 'speak', 'new', 'grammar', 'say', 'listen'];
   plan.forEach(add);
   for (let k = 0; items.length < n && k < 20; k++) add(pick(['listen', 'say', 'new']));
   const reviews = items.filter(i => i.type === 'card'), rest = shuffle(items.filter(i => i.type !== 'card'));
@@ -167,6 +178,7 @@ function makeItem(type, existing = []) {
   }
   if (type === 'say') { const lvl = (s.bilans[0]?.cefr || 'A2').startsWith('B') ? 3 : 2; const it = pick(fresh(SAY.filter(x => x.lvl <= lvl), x => 's' + x.id)); return it && { type, item: it, key: 's' + it.id }; }
   if (type === 'listen') { const it = pick(fresh(LISTEN, x => 'l' + x.id)); return it && { type, item: it, key: 'l' + it.id }; }
+  if (type === 'verb') { const its = []; const ts = S().verbTenses || ['pres', 'pc', 'fp']; for (let k = 0; k < 3; k++) its.push(pickVerbItem(ts, its[k - 1] ? vkey(its[k - 1].v, its[k - 1].i, its[k - 1].t) : '')); return { type, items: its, key: 'vb' + existing.length }; }
   if (type === 'grammar') { const it = pick(fresh(GRAMMAR, x => 'g' + x.id)); return it && { type, item: it, q: pick(it.quiz), key: 'g' + it.id }; }
   if (type === 'speak') {
     if (!canListen) return makeItem('listen', existing);
@@ -178,7 +190,7 @@ function makeItem(type, existing = []) {
 
 const KIND = {
   card: ['Tu te souviens ?', 'ciel'], prod: ['À toi de le dire', 'peche'], new: ['Nouveau', 'beurre'], say: ['Comment on dit ?', 'lavande'], listen: ['Écoute', 'sage'],
-  fix: ['Corrige-toi', 'rose'], grammar: ['Grammaire de poche', 'ciel'], speak: ['Répète', 'sage'],
+  fix: ['Corrige-toi', 'rose'], verb: ['Verb gym', 'beurre'], grammar: ['Grammaire de poche', 'ciel'], speak: ['Répète', 'sage'],
 };
 
 function viewSession(mins, only) {
@@ -303,6 +315,27 @@ const DRILLS = {
     $('#know', el).onclick = () => { st.addCard(v, 'slang', { known: true }); toast('On vérifiera que tu sais le dire'); next(true); };
     $('#add', el).onclick = () => { st.addCard(v); next(true); };
     $('#block', el).onclick = () => { st.blockItem(v.id); toast('Ok, il ne reviendra plus'); next(true); };
+  },
+  verb(it, el, next) {
+    let k = 0, right = 0;
+    const step = () => {
+      const x = it.items[k];
+      el.innerHTML = `${verbCue(x)}<input id="ans" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="ex : je suis allé" style="margin-top:14px">
+        <div id="fb" class="small" style="min-height:22px;margin-top:8px"></div><div class="small muted">${k + 1}/3</div>
+        <div class="next-bar"><button class="btn block" id="ok">Vérifier</button></div>`;
+      let done = false;
+      const go = () => {
+        if (done) { k++; return k < 3 ? step() : next(right >= 2); }
+        const ok = checkVerb(x, $('#ans', el).value); done = true; if (ok) right++;
+        logVerb(x, ok);
+        $('#fb', el).innerHTML = (ok ? '✓ ' : '✗ ') + '<b>' + esc(conj(x.v, x.i, x.t)) + '</b>';
+        speak(conj(x.v, x.i, x.t));
+        $('#ok', el).textContent = 'Suivant';
+      };
+      $('#ok', el).onclick = go;
+      $('#ans', el).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+    };
+    step();
   },
   listen(it, el, next) {
     const x = it.item;
@@ -525,6 +558,261 @@ function viewJournalEntry(id) {
 }
 
 // ================= LESSONS
+// ================= SITUATION KITS (#/kit, #/kit/<id>)
+function viewKit(id) {
+  const s = S(), kits = s.kits || [];
+  if (id) {
+    const k = kits.find(x => x.id === id); if (!k) return viewKit();
+    render(`${topBar(esc(k.title), '#/kit')}
+      <p class="muted" style="margin:-6px 0 12px">${esc(k.situation)}${k.when ? ' · ' + esc(k.when) : ''}</p>
+      <div class="card tint-sauge flat"><div class="small" data-nogloss>${esc(k.intro)}</div></div>
+      <div class="section-title"><h2>À dire</h2><button class="btn small soft" id="addall">＋ Tout ajouter à mon deck</button></div>
+      <div class="card" style="padding:4px 16px">${k.phrases.map(v => `<div class="slang"><div class="head"><div class="fr">${esc(v.fr)}</div>${regChip(v.reg || 1)}${speakBtn(v.fr)}</div><div>${esc(v.en)}</div>${v.note ? `<div class="note">${esc(v.note)}</div>` : ''}</div>`).join('')}</div>
+      <div class="section-title"><h2>On va te demander</h2></div>
+      <div class="card" style="padding:4px 16px">${k.questions.map(q => `<div class="slang"><div class="head"><div class="fr">${esc(q.q)}</div>${speakBtn(q.q)}</div><div class="small muted">${esc(q.en)}</div>
+        <details style="margin-top:6px"><summary class="small" style="color:var(--bleu)">Une réponse possible</summary><div class="ex"><div class="fr">${esc(q.answer)} ${speakBtn(q.answer, 'tiny-btn')}</div><div class="en">${esc(q.answer_en)}</div></div></details></div>`).join('')}</div>
+      <div class="card tint-beurre"><b>Bon à savoir</b><ul style="padding-left:18px;margin:8px 0 0" data-nogloss>${k.tips.map(t => `<li class="small">${esc(t)}</li>`).join('')}</ul></div>
+      <div class="card tint-lavande"><b>Répète la scène</b><p class="small" style="margin:4px 0 10px" data-nogloss>${esc(k.scenario.sub)} · Goal: ${esc(k.scenario.goal)}</p>
+        <div class="grid2"><a class="btn" href="#/convo/${k.scenario.id}">💬 Discuter</a><a class="btn soft" href="#/convo/${k.scenario.id}/appel">📞 Appel</a></div></div>
+      <button class="btn small ghost" id="del" style="color:var(--framboise)">Supprimer ce kit</button>`, 'lessons');
+    $('#addall').onclick = () => { let n = 0; k.phrases.forEach((v, i) => { if (st.addCard({ id: `kt:${k.id}:${i}`, fr: v.fr, en: v.en, note: v.note, reg: v.reg || 1 }, 'kit')) n++; }); toast(`${n} ajouté${n > 1 ? 's' : ''}`); };
+    $('#del').onclick = () => { if (confirm('Supprimer ce kit ?')) { update(x => { x.kits = (x.kits || []).filter(y => y.id !== k.id); }); location.hash = '#/kit'; } };
+    return;
+  }
+  render(`${topBar('Kit situation', '#/lessons')}
+    <p class="muted" style="margin:-6px 0 14px" data-nogloss>Got something coming up? Describe it (any language). Pote builds you a 10-minute kit: phrases you'll need, questions you'll get, tips, and a role-play to rehearse. Saved for offline.</p>
+    <div class="card">
+      <label class="field"><span>C'est quoi, la situation ?</span><textarea id="sit" style="min-height:80px" placeholder="ex : dîner chez des amis français samedi / I'm meeting my partner's parents / entretien d'embauche en visio"></textarea></label>
+      <label class="field"><span>Quand ? (optionnel)</span><input type="text" id="when" placeholder="samedi soir, en mars…"></label>
+      <button class="btn block" id="mk">Prépare-moi un kit</button><div id="out"></div>
+    </div>
+    ${kits.length ? `<div class="section-title"><h2>Mes kits</h2></div><div class="card" style="padding:4px 14px">${kits.map(k => `<div class="list-row" data-go="#/kit/${k.id}"><div class="ico" style="background:var(--sauge)">🎒</div><div class="meta"><b>${esc(k.title)}</b><span>${esc(k.situation)}</span></div></div>`).join('')}</div>` : ''}`, 'lessons');
+  $$('[data-go]').forEach(b => b.onclick = () => location.hash = b.dataset.go);
+  $('#mk').onclick = async () => {
+    const sit = $('#sit').value.trim(); if (!sit) return $('#sit').focus();
+    const btn = $('#mk'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Pote prépare ton kit…';
+    try {
+      const r = await ai.genKit(sit, $('#when').value.trim(), st.currentCefr());
+      const kid = uid();
+      update(x => { x.kits = [{ id: kid, date: Date.now(), situation: sit, when: $('#when').value.trim(), ...r, scenario: { ...r.scenario, id: 'k' + kid, lvl: st.currentCefr() || 'A2' } }, ...(x.kits || [])].slice(0, 20); });
+      st.tick(); location.hash = '#/kit/' + kid;
+    } catch (e) { $('#out').innerHTML = errorCard(e); btn.disabled = false; btn.textContent = 'Réessaie'; }
+  };
+}
+
+// ================= ÉCOUTE DU JOUR (#/ecoute)
+const dayIndex = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 864e5);
+function viewEcoute() {
+  const s = S(), di = dayIndex();
+  const src = SOURCES[di % SOURCES.length], topic = TOPICS[(di * 7) % TOPICS.length];
+  const url = src.url(topic);
+  const log = (s.ecoute || {})[today()] || {};
+  render(`${topBar('Écoute du jour', '#/lessons')}
+    <p class="muted" style="margin:-6px 0 14px" data-nogloss>Real French, real speed. 60–90 seconds is enough: the goal is getting used to how people actually talk, not understanding everything.</p>
+    <div class="card tint-peche">
+      <div class="tiny">Aujourd'hui</div><h2 style="margin:4px 0 2px">${esc(src.name)}</h2><p class="small muted" style="margin:0 0 10px" data-nogloss>${esc(src.what)} · ${esc(src.lvl)}</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><span class="chip ciel">${esc(topic.fr)}</span><span class="small muted">${esc(topic.en)}</span></div>
+      <a class="btn block" style="margin-top:14px" href="${esc(url)}" target="_blank" rel="noopener">▶ Ouvrir (${esc(src.where)})</a>
+    </div>
+    <div class="card"><b>Comment écouter</b><ol class="small" style="padding-left:18px;margin:8px 0 0" data-nogloss>
+      <li>Pick any clip, play <b>60–90 s without subtitles</b>. Catch what you can.</li>
+      <li>Replay the same bit <b>with French subtitles</b> if there are any. Spot what you missed.</li>
+      <li>Come back here and note what you got.</li></ol>
+      <p class="small muted" style="margin:10px 0 0" data-nogloss>Listen for: ${esc(src.listen)}</p></div>
+    <div class="card"><b>T'as compris quoi ?</b>
+      <label class="field" style="margin-top:8px"><span>Qui parle, de quoi ? (en français si tu peux)</span><textarea id="gist" style="min-height:70px">${esc(log.gist || '')}</textarea></label>
+      <label class="field"><span>Des mots ou expressions entendus</span><input type="text" id="words" value="${esc(log.words || '')}" placeholder="ex : genre, du coup, chelou"></label>
+      <div class="grid2"><button class="btn soft" id="save">Enregistrer</button><button class="btn" id="tojournal">Corriger en brouillon</button></div>
+    </div>
+    ${Object.keys(s.ecoute || {}).length ? `<p class="small muted" style="text-align:center">${Object.keys(s.ecoute).length} écoute${Object.keys(s.ecoute).length > 1 ? 's' : ''} au total</p>` : ''}`, 'lessons');
+  const save = () => {
+    const gist = $('#gist').value.trim(), words = $('#words').value.trim();
+    update(x => { x.ecoute = x.ecoute || {}; x.ecoute[today()] = { src: src.id, topic: topic.fr, gist, words }; });
+    if (!log.gist && !log.words && (gist || words)) st.tick(2);
+    return gist;
+  };
+  $('#save').onclick = () => { save(); toast('Enregistré'); };
+  $('#tojournal').onclick = () => { const g = save(); sessionStorage.setItem('draft', g || ''); location.hash = '#/journal'; };
+}
+
+// ================= BACKUP
+async function doBackup() {
+  const data = st.exportJSON().replace(/"apiKey":\s*"[^"]*"/, '"apiKey": ""');
+  const name = `pote-sauvegarde-${today()}.json`;
+  const file = new File([data], name, { type: 'application/json' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: 'Pote' });
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); }
+    update(x => { x.lastBackup = Date.now(); });
+    toast('Sauvegardé ✓');
+    refreshHome();
+  } catch (e) { if (e.name !== 'AbortError') toast('Sauvegarde impossible : ' + e.message); }
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-backup]')) doBackup(); });
+
+// ================= OFFLINE DIALOGUES
+function viewDialogue(id) {
+  const d = DIALOGUES.find(x => x.id === id);
+  if (!d) return viewLessons('offline');
+  let k = 0, pts = 0;
+  const log = [];
+  render(`${topBar(esc(d.title), '#/lessons#offline')}
+    <div class="card tint-sauge flat" style="margin-top:-6px"><div class="small" data-nogloss>${esc(d.sub)}. Try your own answer first (optional), then pick the most natural one.</div></div>
+    <div class="chat static" id="chat"></div><div id="act"></div>`, null);
+  const chat = $('#chat'), act = $('#act');
+  const them = (fr, en) => { chat.insertAdjacentHTML('beforeend', `<div class="bubble them"><span class="txt">${esc(fr)}</span><div class="acts"><button data-say="${esc(fr)}">▶ Écouter</button>${en ? `<button class="enb">EN</button>` : ''}</div>${en ? `<div class="tr hidden">${esc(en)}</div>` : ''}</div>`); const b = chat.lastElementChild.querySelector('.enb'); if (b) b.onclick = () => b.closest('.bubble').querySelector('.tr').classList.toggle('hidden'); speak(fr); };
+  const me = fr => chat.insertAdjacentHTML('beforeend', `<div class="bubble me">${esc(fr)}</div>`);
+  const step = () => {
+    const x = d.steps[k];
+    them(x.them, x.en);
+    act.innerHTML = `<div class="card"><b>Ta réponse ?</b>
+      <textarea id="mine" placeholder="Essaie d'abord toi-même… (optionnel)" style="min-height:60px;margin-top:8px" autocapitalize="off" spellcheck="false"></textarea>
+      <button class="btn block" id="show" style="margin-top:10px">Voir les choix</button></div>`;
+    $('#show').onclick = () => {
+      const mine = $('#mine').value.trim();
+      const opts = shuffle(x.opts.map((o, i) => ({ ...o, i })));
+      act.innerHTML = `<div class="card"><b>Choisis</b><div class="options">${opts.map(o => `<button class="opt" data-i="${o.i}">${esc(o.fr)}</button>`).join('')}</div><div id="fb"></div></div>`;
+      $$('.opt', act).forEach(b => b.onclick = () => {
+        const o = x.opts[+b.dataset.i], best = x.opts.find(y => y.q === 2);
+        $$('.opt', act).forEach(y => { y.disabled = true; const q = x.opts[+y.dataset.i].q; y.classList.add(q === 2 ? 'right' : q === 0 ? 'wrong' : 'meh'); });
+        pts += o.q; log.push({ them: x.them, mine, pick: o, best });
+        const sim = mine ? similarity(best.fr, mine) : 0;
+        $('#fb', act).innerHTML = `<div class="feedback ${o.q === 2 ? 'good' : o.q === 1 ? 'mid' : 'bad'}"><b>${o.q === 2 ? 'Nickel !' : o.q === 1 ? 'Ça passe, mais…' : 'Aïe.'}</b>
+          <div class="small">${esc(o.en)}</div><div class="small" style="margin-top:6px">${esc(o.why)}</div>
+          ${o.q < 2 ? `<div class="row" style="margin-top:8px"><div class="natural" style="flex:1">${esc(best.fr)}</div>${speakBtn(best.fr)}</div>` : ''}
+          ${mine ? `<div class="small muted" style="margin-top:8px">Toi : « ${esc(mine)} »${sim >= 0.6 ? ' · très proche 👌' : sim >= 0.35 ? ' · pas loin' : ''}</div>` : ''}</div>
+          <button class="btn block" id="nx" style="margin-top:12px">Suivant</button>`;
+        $('#nx').onclick = () => {
+          me(o.fr); them(o.r, '');
+          k++;
+          if (k < d.steps.length) return setTimeout(step, 300);
+          finish();
+        };
+      });
+    };
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+  };
+  const finish = () => {
+    const max = d.steps.length * 2, score = Math.round(pts / max * 100);
+    update(s => { s.done[d.id] = Date.now(); }); st.tick(2);
+    act.innerHTML = `<div class="card"><div class="row" style="gap:14px">${ring(score)}<div><b>Fini !</b><div class="small muted">${pts}/${max} points</div></div></div></div>
+      <div class="card tint-peche"><b>Phrases à voler</b>${log.map(l => `<div class="fix row"><div style="flex:1"><b>${esc(l.best.fr)}</b><div class="small muted">${esc(l.best.en)}</div></div>${speakBtn(l.best.fr)}</div>`).join('')}
+      <button class="btn small soft" id="addp" style="margin-top:10px">＋ Tout ajouter à mon deck</button></div>
+      <a class="btn block soft" href="#/lessons#offline">Retour</a>`;
+    $('#addp').onclick = () => { let n = 0; log.forEach((l, i) => { if (st.addCard({ id: `dl:${d.id}:${i}`, fr: l.best.fr, en: l.best.en, note: l.best.why, reg: 2 }, 'dialogue')) n++; }); toast(`${n} ajouté${n > 1 ? 's' : ''}`); $('#addp').disabled = true; };
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+  };
+  step();
+}
+
+// ================= VERB GYM
+const vkey = (v, i, t) => `${v.inf}|${t}|${i}`;
+function pickVerbItem(tenses, avoid = '') {
+  const vs = S().verbStats || {};
+  let best, bestW = -1;
+  for (let k = 0; k < 24; k++) {
+    const v = pick(VERBS), i = Math.floor(Math.random() * 6), t = pick(tenses);
+    const st_ = vs[vkey(v, i, t)] || { n: 0, ok: 0 };
+    // Unseen and often-missed forms weigh more; a little randomness keeps it fresh.
+    const w = (st_.n ? 1 - st_.ok / st_.n : 0.7) + Math.random() * 0.6;
+    if (vkey(v, i, t) !== avoid && w > bestW) { best = { v, i, t }; bestW = w; }
+  }
+  return best;
+}
+function checkVerb(it, answer) {
+  const a = norm(answer);
+  return variants(it.v, it.i, it.t).some(x => norm(x) === a || norm(x.replace(/^(je |j'|tu |il |elle |on |nous |vous |ils |elles )/, '')) === a);
+}
+function logVerb(it, ok) {
+  update(s => {
+    s.verbStats = s.verbStats || {};
+    const k = vkey(it.v, it.i, it.t), r = s.verbStats[k] || { n: 0, ok: 0 };
+    r.n++; if (ok) r.ok++; s.verbStats[k] = r;
+  });
+  if (!ok) st.addCard({ id: 'vb:' + vkey(it.v, it.i, it.t), fr: conj(it.v, it.i, it.t), en: `${PRON_EN[it.i]} · ${it.v.en} · ${TENSES[it.t].en}`, ex: it.v.ex, note: `${it.v.inf} · ${TENSES[it.t].fr}`, reg: 1 }, 'verbs', { known: true });
+}
+const verbCue = it => `
+  <div class="verb-cue"><div class="who">${PRON[it.i] === 'il' ? 'il / elle / on' : PRON[it.i] === 'ils' ? 'ils / elles' : PRON[it.i]}<small>${esc(PRON_EN[it.i])}</small></div>
+  <div class="inf">${esc(it.v.inf)}<small>${esc(it.v.en)}</small></div>
+  <span class="chip ${it.t === 'pres' ? 'sage' : it.t === 'pc' ? 'rose' : 'lavande'}">${TENSES[it.t].fr}</span><div class="small muted" style="margin-top:4px">${esc(TENSES[it.t].en)}</div></div>`;
+
+function viewVerbs(which) {
+  const s = S();
+  if (which && which !== 'go') {
+    const v = VERBS.find(x => x.inf === decodeURIComponent(which)); if (!v) return viewVerbs();
+    render(`${topBar(v.inf, '#/verbs')}<p class="muted" style="margin:-6px 0 12px">${esc(v.en)}</p>
+      <div class="card"><table class="conj"><tr><th></th><th>présent</th><th>passé composé</th><th>futur proche</th></tr>
+      ${PRON.map((p, i) => `<tr><td class="muted">${i === 2 ? 'il/elle/on' : i === 5 ? 'ils/elles' : p}</td>${['pres', 'pc', 'fp'].map(t => `<td>${esc(conj(v, i, t).replace(/^(je |j'|tu |il |nous |vous |ils )/, m => m === "j'" ? "j'" : ''))}</td>`).join('')}</tr>`).join('')}</table></div>
+      <div class="card tint-beurre"><div class="row"><b style="flex:1">${esc(v.ex)}</b>${speakBtn(v.ex)}</div>
+      <p class="small muted" style="margin:6px 0 0" data-nogloss>Passé composé with <b>${v.aux}</b>${v.aux === 'être' ? ': the past participle agrees like an adjective (elle est allée, ils sont allés).' : '.'}</p></div>`, 'lessons');
+    return;
+  }
+  if (which === 'go') return verbRound();
+  const vs = s.verbStats || {};
+  const weak = Object.entries(vs).filter(([, r]) => r.n >= 2 && r.ok / r.n < 0.6).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n).slice(0, 6);
+  const tried = Object.values(vs).reduce((a, r) => a + r.n, 0);
+  const tsel = s.verbTenses || ['pres', 'pc', 'fp'];
+  render(`${topBar('Verb gym', '#/lessons')}
+    <p class="muted" style="margin:-6px 0 14px" data-nogloss>20 verbs carry most conversations. 60 seconds, as many forms as you can. Accents optional. Misses become cards.</p>
+    <div class="card">
+      <b>Temps</b><div class="chips" style="margin-top:8px">${Object.entries(TENSES).map(([k, t]) => `<button class="chip-toggle ${tsel.includes(k) ? 'on' : ''}" data-t="${k}">${t.fr}<small>${esc(t.en)}</small></button>`).join('')}</div>
+      <button class="btn block" style="margin-top:14px" id="go">C'est parti · 60 s</button>
+      <p class="small muted" style="margin:10px 0 0">${s.verbBest ? `Record : <b>${s.verbBest}</b> · ` : ''}${tried} formes essayées</p>
+    </div>
+    ${weak.length ? `<div class="card"><b>À retravailler</b>${weak.map(([k, r]) => { const [inf, t, i] = k.split('|'); const v = VERBS.find(x => x.inf === inf); return `<div class="fix small row"><span style="flex:1"><b>${esc(conj(v, +i, t))}</b> <span class="muted">· ${TENSES[t].fr}</span></span><span class="muted">${r.ok}/${r.n}</span></div>`; }).join('')}</div>` : ''}
+    <div class="section-title"><h2>Les 20 verbes</h2></div>
+    <div class="card" style="padding:4px 14px">${VERBS.map(v => `<div class="list-row" data-go="#/verbs/${encodeURIComponent(v.inf)}"><div class="meta"><b>${esc(v.inf)}</b><span>${esc(v.en)}</span></div></div>`).join('')}</div>`, 'lessons');
+  $$('[data-go]').forEach(b => b.onclick = () => location.hash = b.dataset.go);
+  $$('[data-t]').forEach(b => b.onclick = () => {
+    let t = S().verbTenses || ['pres', 'pc', 'fp'];
+    t = t.includes(b.dataset.t) ? t.filter(x => x !== b.dataset.t) : [...t, b.dataset.t];
+    if (!t.length) return;
+    update(x => { x.verbTenses = t; }); viewVerbs();
+  });
+  $('#go').onclick = () => verbRound();
+}
+
+function verbRound() {
+  const tenses = S().verbTenses || ['pres', 'pc', 'fp'];
+  const end = Date.now() + 60000;
+  let score = 0, tries = 0, it = pickVerbItem(tenses), missed = [], timer;
+  render(`<div class="top"><a class="back" href="#/verbs" aria-label="Quitter">${I.back}</a><div class="progress"><i id="tbar" style="width:100%"></i></div><span class="small muted" id="sc">0</span></div>
+    <div class="card drill"><div class="kind"><span class="chip beurre">Verb gym</span></div><div id="cue"></div>
+    <input id="ans" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="ex : je suis allé" style="margin-top:14px">
+    <div id="fb" class="small" style="min-height:22px;margin-top:8px"></div>
+    <div class="next-bar grid2"><button class="btn soft" id="skip">Passer</button><button class="btn" id="ok">Vérifier</button></div></div>`, null);
+  const show = () => { if (!document.getElementById('cue')) return; $('#cue').innerHTML = verbCue(it); $('#ans').value = ''; $('#ans').focus(); };
+  const next = () => { it = pickVerbItem(tenses, vkey(it.v, it.i, it.t)); show(); };
+  const submit = skip => {
+    const ok = !skip && checkVerb(it, $('#ans').value);
+    tries++; if (ok) score++; else missed.push(it);
+    logVerb(it, ok);
+    $('#sc').textContent = score;
+    $('#fb').innerHTML = ok ? '<span style="color:var(--sauge-ink)">✓ ' + esc(conj(it.v, it.i, it.t)) + '</span>' : '✗ <b>' + esc(conj(it.v, it.i, it.t)) + '</b>';
+    if (!document.getElementById('cue')) return;
+    ok ? next() : setTimeout(next, 1100);
+  };
+  $('#ok').onclick = () => submit(false);
+  $('#skip').onclick = () => submit(true);
+  $('#ans').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit(false); } };
+  show();
+  timer = setInterval(() => {
+    const left = end - Date.now();
+    if (!document.getElementById('tbar')) return clearInterval(timer);
+    $('#tbar').style.width = Math.max(0, left / 600) + '%';
+    if (left > 0) return;
+    clearInterval(timer);
+    const best = Math.max(S().verbBest || 0, score);
+    const rec = score > (S().verbBest || 0) && score > 0;
+    update(x => { x.verbBest = best; }); st.tick();
+    render(`<div style="text-align:center;padding-top:40px"><div class="tricolore" style="margin:0 auto 18px"></div>
+      <h1>${score} <em class="fancy">en 60 s</em></h1><p class="muted">${tries} essais${rec ? ' · nouveau record !' : ` · record : ${best}`}</p></div>
+      ${missed.length ? `<div class="card"><b>À retravailler</b>${missed.slice(0, 8).map(m => `<div class="fix row"><span style="flex:1"><b>${esc(conj(m.v, m.i, m.t))}</b> <span class="small muted">· ${esc(m.v.en)} · ${TENSES[m.t].fr}</span></span>${speakBtn(conj(m.v, m.i, m.t))}</div>`).join('')}<p class="small muted" style="margin:8px 0 0" data-nogloss>These are in your deck now, to practise saying.</p></div>` : ''}
+      <div class="stack" style="max-width:300px;margin:0 auto"><button class="btn block" id="again">Encore 60 s</button><a class="btn block soft" href="#/verbs">Retour</a></div>`, 'lessons');
+    $('#again').onclick = () => verbRound();
+  }, 200);
+}
+
 function viewLessons(anchor) {
   const s = S();
   const stories = s.stories || [];
@@ -535,8 +823,19 @@ function viewLessons(anchor) {
     <h1>Leçons</h1>
     <p class="muted" style="margin:6px 0 4px">Pour quand t'as 10–15 minutes.</p>
 
+    <div class="section-title"><h2>Entraînement</h2></div>
+    <div class="grid2">
+      <div class="tile" style="background:var(--beurre)" data-go="#/verbs"><span class="ico">💪</span><div><h3>Verb gym</h3><p>60 secondes</p></div></div>
+      <div class="tile" style="background:var(--peche)" data-go="#/ecoute"><span class="ico">🎧</span><div><h3>Écoute du jour</h3><p>Du vrai français</p></div></div>
+      <div class="tile" style="background:var(--sauge)" data-go="#/kit"><span class="ico">🎒</span><div><h3>Kit situation</h3><p>Prépare un moment</p></div></div>
+      <div class="tile" style="background:var(--lavande)" data-go="#/lessons#offline"><span class="ico">🗺️</span><div><h3>Dialogues</h3><p>Sans internet</p></div></div>
+    </div>
+
     <div class="section-title" id="convos"><h2>Discuter</h2><span class="small muted">avec Pote en personnage</span></div>
     <div class="card" style="padding:4px 14px">${SCENARIOS.map(c => row(`#/convo/${c.id}`, '💬', 'var(--lavande)', c.title, `${c.sub} · ${c.lvl}`, done(c.id))).join('')}</div>
+
+    <div class="section-title" id="offline"><h2>Dialogues</h2><span class="small muted">sans internet</span></div>
+    <div class="card" style="padding:4px 14px">${DIALOGUES.map(d => row(`#/dial/${d.id}`, '🗺️', 'var(--sauge)', d.title, `${d.sub} · ${d.lvl}`, done(d.id))).join('')}</div>
 
     <div class="section-title" id="reads"><h2>Lire</h2><button class="btn small soft" id="gen">✨ Nouvelle histoire</button></div>
     <div class="card" style="padding:4px 14px">
@@ -665,10 +964,10 @@ function viewGrammar(id) {
 
 // ================= CONVERSATION
 function viewConvo(id) {
-  const sc = SCENARIOS.find(x => x.id === id);
+  const sc = SCENARIOS.find(x => x.id === id) || (S().kits || []).map(k => k.scenario).find(x => x.id === id);
   if (!sc) return viewLessons();
   const turns = [{ who: 'them', text: sc.opener, en: '' }];
-  let sugg = [], busy = false;
+  let sugg = [], busy = false, call = location.hash.endsWith('/appel'), listening = false;
   render(`
     ${topBar(esc(sc.title), '#/lessons#convos')}
     <div class="card tint-lavande flat" style="margin-top:-6px"><div class="small"><b>Ton objectif :</b> ${esc(sc.goal)}</div><div class="small muted" style="margin-top:4px">Écris comme tu peux, même en mélangeant. Touche « EN » pour traduire.</div></div>
@@ -676,16 +975,18 @@ function viewConvo(id) {
     <div class="chat" id="chat"></div>
     <div class="composer"><div class="inner">
       <div class="sug" id="sug"></div>
-      <div class="row"><textarea id="msg" placeholder="Réponds en français…" rows="1"></textarea><button class="btn bleu" id="send" style="padding:12px 16px">→</button></div>
-      <div class="row between" style="margin-top:6px"><button class="btn ghost small" id="help">Aide-moi</button><button class="btn ghost small" id="end">Terminer & débrief</button></div>
+      <div class="row" id="typerow"><textarea id="msg" placeholder="Réponds en français…" rows="1"></textarea>${canListen ? `<button class="btn soft" id="mic" style="padding:12px 14px" aria-label="Parler">${I.mic.replace('<svg', '<svg width="20" height="20"')}</button>` : ''}<button class="btn bleu" id="send" style="padding:12px 16px">→</button></div>
+      ${canListen ? `<button class="btn block bleu hidden" id="talk">${I.mic.replace('<svg', '<svg width="20" height="20"')} Appuie et parle</button>` : ''}
+      <div class="row between" style="margin-top:6px"><button class="btn ghost small" id="help">Aide-moi</button>${canListen ? `<button class="btn ghost small" id="callmode">📞 Mode appel</button>` : ''}<button class="btn ghost small" id="end">Terminer & débrief</button></div>
     </div></div>`, null);
   const chat = $('#chat');
   const draw = () => {
     chat.innerHTML = turns.map((t, i) => t.who === 'them'
-      ? `<div class="bubble them">${esc(t.text)}<div class="acts"><button data-say="${esc(t.text)}">▶ Écouter</button>${t.en ? `<button data-en="${i}">EN</button>` : ''}</div><div class="tr hidden" id="en${i}">${esc(t.en)}</div></div>`
+      ? `<div class="bubble them ${call ? 'blur' : ''}"><span class="txt">${esc(t.text)}</span><div class="acts"><button data-say="${esc(t.text)}">▶ Écouter</button>${t.en ? `<button data-en="${i}">EN</button>` : ''}</div><div class="tr hidden" id="en${i}">${esc(t.en)}</div></div>`
       : `<div class="bubble me">${esc(t.text)}</div>${t.corr ? `<div class="tipnote">💡 <b>${esc(t.corr.fixed)}</b><br><span class="small">${esc(t.corr.why)}</span></div>` : ''}`).join('')
       + (busy ? `<div class="bubble them"><span class="typing"><i></i><i></i><i></i></span></div>` : '');
     $$('[data-en]', chat).forEach(b => b.onclick = () => $('#en' + b.dataset.en).classList.toggle('hidden'));
+    $$('.bubble.blur .txt', chat).forEach(b => b.onclick = () => b.parentElement.classList.remove('blur'));
     $('#sug').innerHTML = sugg.map(s => `<button>${esc(s)}</button>`).join('');
     $$('#sug button').forEach(b => b.onclick = () => { $('#msg').value = b.textContent; $('#msg').focus(); });
     window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
@@ -702,9 +1003,28 @@ function viewConvo(id) {
       turns.push({ who: 'them', text: r.reply, en: r.reply_en });
       sugg = r.suggestions || [];
       busy = false; draw(); speak(r.reply); st.tick();
+      update(s => { s.stats = s.stats || {}; s.stats.convoTurns = (s.stats.convoTurns || 0) + 1; if (call) s.stats.spokenTurns = (s.stats.spokenTurns || 0) + 1; });
     } catch (e) { busy = false; turns.pop(); draw(); chat.insertAdjacentHTML('beforeend', errorCard(e)); $('#msg').value = text; }
   };
   $('#send').onclick = send;
+  // Voice: the mic fills the box (edit, then send). Call mode: talk only, replies are heard first and their text is blurred.
+  const hear = async (btn, auto) => {
+    if (listening || busy) return;
+    stopSpeaking(); listening = true; const was = btn.innerHTML; btn.classList.add('rec'); btn.innerHTML = auto ? '● J\'écoute… parle' : '●';
+    try { const alts = await listen({ maxMs: 15000 }); $('#msg').value = alts[0] || ''; if (auto && alts[0]) send(); }
+    catch (e) { toast(e.message === 'not-allowed' ? 'Autorise le micro dans Réglages iPhone' : 'Rien entendu, réessaie'); }
+    listening = false; btn.classList.remove('rec'); btn.innerHTML = was;
+  };
+  const setCall = on => {
+    call = on;
+    $('#typerow').classList.toggle('hidden', on); const t = $('#talk'); if (t) t.classList.toggle('hidden', !on);
+    const c = $('#callmode'); if (c) c.textContent = on ? '⌨️ Mode texte' : '📞 Mode appel';
+    draw();
+  };
+  if ($('#mic')) $('#mic').onclick = () => hear($('#mic'), false);
+  if ($('#talk')) $('#talk').onclick = () => hear($('#talk'), true);
+  if ($('#callmode')) $('#callmode').onclick = () => setCall(!call);
+  if (call) setCall(true);
   $('#msg').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
   $('#help').onclick = () => {
     if (sugg.length) { $('#sug').scrollIntoView(); return; }
@@ -842,6 +1162,51 @@ function viewBilanResult(idx) {
 
 // ================= ME
 const LADDER = ['A1', 'A2', 'B1', 'B2', 'C1'];
+const weekStart = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
+function weekly(points, n = 8) {
+  // points: [[timestamp, value]] → last n weeks (Mon–Sun), oldest first
+  const now = weekStart(Date.now()), W = 7 * 864e5;
+  const out = Array.from({ length: n }, (_, i) => ({ start: now - (n - 1 - i) * W, v: 0 }));
+  for (const [t, v] of points) { const k = Math.round((weekStart(t) - out[0].start) / W); if (k >= 0 && k < n) out[k].v += v; }
+  return out;
+}
+function barChart(id, data, unit, fmt = v => Math.round(v)) {
+  const max = Math.max(1, ...data.map(d => d.v));
+  const lbl = d => `semaine du ${new Date(d.start).getDate()} ${MOIS[new Date(d.start).getMonth()]}`;
+  return `<div class="bars-v" id="${id}" role="img" aria-label="${data.map(d => `${lbl(d)}: ${fmt(d.v)} ${unit}`).join(', ')}">
+    ${data.map((d, i) => `<button class="bv" data-tip="${esc(lbl(d))} · ${fmt(d.v)} ${unit}" aria-label="${esc(lbl(d))}: ${fmt(d.v)} ${unit}"><i style="height:${d.v ? Math.max(4, d.v / max * 100) : 0}%"></i>${i === data.length - 1 ? `<span class="lab">${fmt(d.v)}</span>` : ''}</button>`).join('')}
+  </div><div class="tiny chart-cap" id="${id}-cap">cette semaine · ${fmt(data[data.length - 1].v)} ${unit}</div>`;
+}
+function progressCard(s) {
+  const mins = weekly(Object.entries(s.mins || {}).map(([d, v]) => [new Date(d + 'T12:00').getTime(), v]));
+  const words = weekly(Object.values(s.cards).filter(c => c.kind !== 'fix').map(c => [c.added || Date.now(), 1]));
+  const D = 864e5, now = Date.now();
+  const tagCount = (from, to) => { const m = {}; s.mistakes.filter(x => x.date >= from && x.date < to).forEach(x => { m[x.tag] = (m[x.tag] || 0) + 1; }); return m; };
+  const recent = tagCount(now - 14 * D, now + 1), before = tagCount(now - 28 * D, now - 14 * D);
+  const tags = [...new Set([...Object.keys(recent), ...Object.keys(before)])].map(t => [t, before[t] || 0, recent[t] || 0]).sort((a, b) => (b[1] + b[2]) - (a[1] + a[2])).slice(0, 5);
+  const m = new Date().toISOString().slice(0, 7), pm = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 15).toISOString().slice(0, 7);
+  const u = (s.usage || {})[m] || { cost: 0, calls: 0 }, up = (s.usage || {})[pm];
+  const usd = v => v < 0.01 && v > 0 ? '< 0,01 $' : v.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
+  return `<div class="card"><b>Tes progrès</b>
+    <div class="chart-title">Minutes par semaine</div>${barChart('chm', mins, 'min')}
+    <div class="chart-title">Mots ajoutés au deck</div>${barChart('chw', words, 'mots')}
+    ${tags.length ? `<div class="chart-title">Erreurs : 2 dernières semaines vs 2 d'avant</div>
+      <table class="trend"><tr><th></th><th>avant</th><th>récent</th><th></th></tr>${tags.map(([t, a, b]) => `<tr><td>${esc(t)}</td><td>${a}</td><td><b>${b}</b></td><td>${b < a ? '↓ mieux' : b > a ? '↑' : '='}</td></tr>`).join('')}</table>` : ''}
+  </div>
+  <div class="card"><div class="row between"><b>Coût API</b><span class="small muted">estimation</span></div>
+    <div class="grid2" style="margin-top:10px">
+      <div class="card flat tint-ciel" style="margin:0"><div class="tiny">Ce mois-ci</div><div class="big-fr">${usd(u.cost)}</div><div class="small muted">${u.calls} appels</div></div>
+      <div class="card flat" style="margin:0"><div class="tiny">Mois dernier</div><div class="big-fr">${up ? usd(up.cost) : '—'}</div><div class="small muted">${up ? up.calls + ' appels' : ''}</div></div>
+    </div>
+    <p class="small muted" style="margin:10px 0 0" data-nogloss>Estimated from the tokens each call reports, at list price. Quick drills and chat replies use the cheaper Sonnet model; grading, check-ins and kits use Opus. Your exact bill is on platform.claude.com → Usage.</p>
+  </div>`;
+}
+function bindCharts() {
+  $$('.bars-v .bv').forEach(b => b.onclick = () => {
+    const box = b.parentElement; $$('.bv', box).forEach(x => x.classList.toggle('on', x === b));
+    $('#' + box.id + '-cap').textContent = b.dataset.tip;
+  });
+}
 function levelCard(s) {
   const cur = st.currentCefr(), n = gloss.levelNum(cur), mode = s.settings.gloss || 'auto';
   const r = gloss.remaining(n), nxt = gloss.remaining(n + 1);
@@ -878,6 +1243,7 @@ function viewMe() {
       <details style="margin-top:12px"><summary class="small" style="color:var(--bleu)">Voir les dernières ▾</summary>${st.openMistakes().slice(0, 15).map(m => `<div class="fix small"><span class="o">${esc(m.original)}</span> → <span class="f">${esc(m.fixed)}</span><div class="muted">${esc(m.why)}</div></div>`).join('')}</details>`
       : '<p class="small muted">Rien encore. Écris un brouillon et Pote commencera à repérer tes habitudes.</p>'}
     </div>
+    ${progressCard(s)}
     <div class="card"><div class="row between"><b>Mon deck</b><a href="#/pack/deck" class="small">Voir</a></div>
       ${(d => `<div class="grid2" style="margin-top:12px;gap:8px;grid-template-columns:repeat(3,1fr)">
         <div class="card flat tint-ciel" style="margin:0;padding:10px"><div class="tiny">À reconnaître</div><div class="big-fr">${d.recog}</div></div>
@@ -885,6 +1251,7 @@ function viewMe() {
         <div class="card flat tint-rose" style="margin:0;padding:10px"><div class="tiny">Erreurs</div><div class="big-fr">${d.fix}</div></div></div>
       <p class="small muted" style="margin:10px 0 0">${d.due} à revoir · ${d.solid} solides (3 sem.+) · ${s.journal.length} brouillons · ${s.convos.length} conversations</p>`)(st.deckStats())}</div>
   `, 'me');
+  bindCharts();
 }
 
 // ================= SETTINGS
@@ -926,7 +1293,7 @@ function viewSettings() {
     </div>
     <div class="card">
       <b>Mes données</b>
-      <p class="small muted" style="margin:4px 0 10px">Tout est stocké sur ce téléphone. Exporte de temps en temps pour une sauvegarde.</p>
+      <p class="small muted" style="margin:4px 0 10px">${S().lastBackup ? `Dernière sauvegarde : ${new Date(S().lastBackup).toLocaleDateString('fr-FR')}. ` : ''}Tout est stocké sur ce téléphone. Exporte de temps en temps pour une sauvegarde.</p>
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small soft" id="exp">Exporter</button><button class="btn small soft" id="imp">Importer</button><button class="btn small soft" id="reset" style="color:var(--framboise)">Tout effacer</button></div>
     </div>
     <a class="btn block soft" href="#/guide" style="margin-bottom:14px">📘 Le guide de Pote</a>
@@ -958,11 +1325,9 @@ function viewSettings() {
       $('#copy').onclick = async () => { await navigator.clipboard.writeText(json); toast('Copié !'); };
     } catch (e) { $('#subout').innerHTML = `<p class="small" style="color:var(--framboise)">${esc(e.message)}</p>`; }
   };
-  $('#exp').onclick = async () => {
-    const data = st.exportJSON().replace(/"apiKey":\s*"[^"]*"/, '"apiKey": ""');
-    try { await navigator.share({ title: 'Pote backup', text: data }); } catch { await navigator.clipboard.writeText(data); toast('Copié dans le presse-papier'); }
-  };
-  $('#imp').onclick = () => { const t = prompt('Colle ta sauvegarde (JSON) :'); if (!t) return; try { const key = S().settings.apiKey; st.importJSON(t); update(x => { if (!x.settings.apiKey) x.settings.apiKey = key; }); toast('Importé'); viewSettings(); } catch { toast('JSON invalide'); } };
+  $('#exp').onclick = () => doBackup();
+  const restore = t => { try { const key = S().settings.apiKey; st.importJSON(t); update(x => { if (!x.settings.apiKey) x.settings.apiKey = key; }); toast('Importé'); viewSettings(); } catch { toast('Fichier invalide'); } };
+  $('#imp').onclick = () => { const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json,text/plain'; f.onchange = async () => { if (f.files[0]) restore(await f.files[0].text()); }; f.click(); };
   $('#reset').onclick = () => { if (confirm('Effacer toute ta progression ? Impossible à annuler.')) { st.resetAll(); toast('Effacé'); location.hash = '#/'; } };
 }
 function b64ToU8(b64) {
@@ -991,6 +1356,8 @@ function statusBanners() {
     else if (!s.settings.keyExpires) out.push(card('', `<div class="row between"><span class="small">🔑 Quand expire ta clé API ? Je te préviendrai.</span><a class="btn small soft" href="#/settings">Ajouter</a></div>`));
     if (f.credits) out.push(card('tint-rose', `<b>💳 Plus de crédits API</b><p class="small" style="margin:4px 0 0">Recharge sur platform.claude.com → Billing (ou monte ta limite de dépense). Tout ce qui n'utilise pas Claude marche encore.</p>`));
   }
+  const hasData = Object.keys(s.cards).length >= 5 || s.journal.length > 0;
+  if (hasData && (!s.lastBackup || Date.now() - s.lastBackup > 7 * 864e5)) out.push(card('tint-sauge', `<div class="row between"><span class="small"><b>💾 Sauvegarde de la semaine</b><br><span class="muted" data-nogloss>One tap → "Save to Files" (iCloud). Lost phone ≠ lost progress.</span></span><button class="btn small" data-backup>Sauvegarder</button></div>`));
   const pend = s.journal.filter(j => !j.result).length + s.bilans.filter(b => b.pending).length;
   if (pend) out.push(card('', `<span class="small">⏳ ${pend} correction${pend > 1 ? 's' : ''} en attente${ai.online() ? '…' : ' de réseau'}</span>`));
   return out.join('');
@@ -1046,6 +1413,10 @@ function route() {
     case 'pack': return viewPack(b);
     case 'grammar': return viewGrammar(b);
     case 'convo': return viewConvo(b);
+    case 'verbs': return viewVerbs(b);
+    case 'dial': return viewDialogue(b);
+    case 'kit': return viewKit(b);
+    case 'ecoute': return viewEcoute();
     case 'bilan': return b !== undefined ? viewBilanResult(b) : viewBilan();
     case 'me': return viewMe();
     case 'settings': return viewSettings();

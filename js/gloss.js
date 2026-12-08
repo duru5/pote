@@ -77,8 +77,22 @@ const T = {
   'Ton test de niveau : ~8 min, une fois par semaine.': ['Your level test: ~8 min, once a week.', 3], 'Sous-titres anglais': ['English subtitles', 1],
   'Nouveau niveau !': ['New level!', 1], 'Pas encore mesuré': ['Not measured yet', 2], 'Cartes': ['Cards', 1],
   'Compréhension': ['Comprehension', 1], 'Vocab & argot': ['Vocab & slang', 2], 'Expression': ['Speaking & writing', 2], 'Historique': ['History', 1],
+  // v1.4
+  'Entraînement': ['Training', 1], '60 secondes': ['60 seconds', 1], 'Écoute du jour': ['Daily listening', 2], 'Du vrai français': ['Real French', 2],
+  'Kit situation': ['Situation kit', 1], 'Prépare un moment': ['Prep for a real moment', 2], 'Dialogues': ['Dialogues', 1], 'Sans internet': ['No internet needed', 2], 'sans internet': ['no internet needed', 2],
+  'Ta réponse ?': ['Your answer?', 2], 'Voir les choix': ['See the options', 2], 'Choisis': ['Pick one', 1], 'Nickel !': ['Spot on!', 2], 'Ça passe, mais…': ['That works, but…', 2], 'Aïe.': ['Ouch.', 1], 'Fini !': ['Done!', 1],
+  'Temps': ['Tenses', 1], "C'est parti · 60 s": ["Let's go · 60 s", 2], 'Les 20 verbes': ['The 20 verbs', 1],
+  'Tes progrès': ['Your progress', 1], 'Minutes par semaine': ['Minutes per week', 1], 'Mots ajoutés au deck': ['Words added to the deck', 2],
+  "Erreurs : 2 dernières semaines vs 2 d'avant": ['Mistakes: last 2 weeks vs the 2 before', 3], 'Coût API': ['API cost', 1], 'estimation': ['estimate', 1], 'Ce mois-ci': ['This month', 1], 'Mois dernier': ['Last month', 1],
+  'On va te demander': ['They will ask you', 2], 'Bon à savoir': ['Good to know', 2], 'Répète la scène': ['Rehearse the scene', 2], 'Appel': ['Call', 1], 'Supprimer ce kit': ['Delete this kit', 2],
+  "C'est quoi, la situation ?": ["What's the situation?", 2], 'Quand ? (optionnel)': ['When? (optional)', 2], 'Prépare-moi un kit': ['Make me a kit', 2], 'Mes kits': ['My kits', 1],
+  'Une réponse possible': ['A possible answer', 2], 'Comment écouter': ['How to listen', 2], "T'as compris quoi ?": ['What did you get?', 2],
+  'Qui parle, de quoi ? (en français si tu peux)': ['Who is talking, about what? (in French if you can)', 3], 'Des mots ou expressions entendus': ['Words or phrases you heard', 2],
+  'Enregistrer': ['Save', 1], 'Corriger en brouillon': ['Get it corrected as a draft', 2], 'Sauvegarde de la semaine': ['Weekly backup', 2], 'Sauvegarder': ['Back up', 1],
+  'Mode appel': ['Call mode', 1], 'Mode texte': ['Text mode', 1], 'Appuie et parle': ['Tap and talk', 2], 'Pote prépare ton kit…': ['Pote is building your kit…', 2],
 };
 const RX = [
+  [/^Ouvrir \((.*)\)$/, 'Open ($1)', 1],
   [/^Encore (\d+) min$/, 'Another $1 min', 1], [/^(\d+) phrases toutes faites$/, '$1 ready-made phrases', 2], [/^(\d+) cartes$/, '$1 cards', 1],
 [/^(\d+) expressions$/, '$1 expressions', 1], [/^Salut(.*)$/, 'Hi$1', 1],
   [/^(\d+) à revoir maintenant/, '$1 due for review now', 2], [/^prochain dans (\d+) j$/, 'next one in $1 days', 2],
@@ -101,23 +115,23 @@ export function remaining(lvl) {
   return { now: all.filter(([, t]) => lvl <= t).length, total: all.length };
 }
 
-const SKIP = '.big-fr,.fr,.ex,.natural,.chat,.gl,.para,.reading,.guide,.slang,.fix,.feedback,textarea,input,select,svg,script,.tr,.toast,[data-nogloss]';
+const SKIP = '.big-fr,.fr,.ex,.natural,.chat,.gl,.para,.reading,.guide,.slang,.fix,.feedback,textarea,input,select,svg,script,.en-sub,.toast,[data-nogloss]';
 const ownText = el => [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ');
 
 // mode: 'auto' | 'always' | 'never'; lvl: numeric level 1..6
-export function clear(root) { root.querySelectorAll('.tr').forEach(x => x.remove()); root.querySelectorAll('.tr-wrap').forEach(x => x.classList.remove('tr-wrap')); }
+export function clear(root) { root.querySelectorAll('.en-sub').forEach(x => x.remove()); root.querySelectorAll('.en-sub-wrap').forEach(x => x.classList.remove('en-sub-wrap')); }
 export function apply(root, mode, lvl) {
   if (mode === 'never') return;
   for (const el of root.querySelectorAll('*')) {
-    if (el.querySelector(':scope > .tr') || el.closest(SKIP)) continue;
+    if (el.querySelector(':scope > .en-sub') || el.closest(SKIP)) continue;
     const g = lookup(ownText(el));
     if (!g || (mode === 'auto' && lvl > g.tier)) continue;
     const cs = getComputedStyle(el);
     const inline = el.classList.contains('chip') || (cs.display === 'inline' && ownText(el.parentElement).trim() !== '');
     const span = document.createElement(inline ? 'i' : 'span');
-    span.className = 'tr' + (span.tagName === 'I' ? ' tr-in' : '');
+    span.className = 'en-sub' + (span.tagName === 'I' ? ' en-sub-in' : '');
     span.textContent = span.tagName === 'I' ? ` · ${g.en}` : g.en;
-    if (span.tagName === 'SPAN' && cs.display.includes('flex') && !cs.flexDirection.startsWith('column')) el.classList.add('tr-wrap');
+    if (span.tagName === 'SPAN' && cs.display.includes('flex') && !cs.flexDirection.startsWith('column')) el.classList.add('en-sub-wrap');
     el.appendChild(span);
   }
 }

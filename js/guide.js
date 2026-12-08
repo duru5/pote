@@ -81,6 +81,17 @@ export const GUIDE = `
   <p style="margin-bottom:0">Don't prep for it and don't look things up. It's a thermometer, not an exam.</p>
 </div>
 
+<div class="card tint-peche">
+  <h3>💪 Leçons → Entraînement</h3>
+  <ul class="guide-list">
+    <li><b>Verb gym</b>: 60 seconds, as many verb forms as you can type. 20 verbs × 3 tenses (now, past, "going to"). It drills the forms you miss most, and every miss becomes a card. A few forms also show up in regular sessions.</li>
+    <li><b>Dialogues</b>: conversations that work <b>offline</b>. Try your own answer first, then pick the most natural of 3. Great on a plane.</li>
+    <li><b>Kit situation</b>: something coming up (dinner with French friends, a trip)? Describe it and Pote builds a kit: phrases you'll need, questions you'll get, tips, and a role-play to rehearse. Saved for offline.</li>
+    <li><b>Écoute du jour</b>: one real French source a day (street interviews, YouTubers, radio). 60–90 s without subtitles, then with, then note what you caught.</li>
+  </ul>
+  <p style="margin-bottom:0">In <b>Discuter</b>, tap 🎤 to speak instead of typing, or <b>📞 Mode appel</b> for a voice-only call: you hear the reply first and its text stays blurred until you tap it.</p>
+</div>
+
 <div class="card tint-beurre">
   <h3>🇬🇧 Les sous-titres (English subtitles)</h3>
   <p>The app's own French (titles, buttons, instructions) has a small <i>English line in italics</i> underneath. They're training wheels, and they <b>come off as you level up</b>:</p>

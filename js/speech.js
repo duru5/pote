@@ -61,7 +61,7 @@ export const stopSpeaking = () => synth && synth.cancel();
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 export const canListen = !!Rec;
 
-export function listen() {
+export function listen({ maxMs = 8000 } = {}) {
   return new Promise((resolve, reject) => {
     if (!Rec) return reject(new Error('unsupported'));
     const r = new Rec();
@@ -71,7 +71,7 @@ export function listen() {
     r.onerror = e => { if (!done) reject(new Error(e.error)); };
     r.onend = () => { if (!done) reject(new Error('no-speech')); };
     r.start();
-    setTimeout(() => { try { r.stop(); } catch {} }, 8000);
+    setTimeout(() => { try { r.stop(); } catch {} }, maxMs);
   });
 }
 

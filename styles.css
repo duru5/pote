@@ -246,12 +246,40 @@ input[type=date] { width: 100%; border: 1px solid var(--line); border-radius: 16
 .chip.peche { background: var(--peche); color: #9A4F2C; }
 
 /* v1.3 English subtitles + level */
-.tr { display: block; font-family: 'DM Sans', system-ui, sans-serif; font-style: italic; font-weight: 400; font-size: 11.5px; line-height: 1.25; letter-spacing: 0; text-transform: none; color: var(--muted); opacity: .9; margin-top: 1px; white-space: normal; }
-h1 > .tr { font-size: 14px; margin-top: 2px; } h2 > .tr, h3 > .tr { font-size: 12.5px; }
-.tr-in { display: inline; font-size: .85em; opacity: .75; }
-.tr-wrap { flex-wrap: wrap; } .tr-wrap > .tr { flex-basis: 100%; text-align: inherit; }
-.btn > .tr, button > .tr { color: inherit; opacity: .65; }
-.tabs a .tr { font-size: 9.5px; margin-top: -1px; }
+.en-sub { display: block; font-family: 'DM Sans', system-ui, sans-serif; font-style: italic; font-weight: 400; font-size: 11.5px; line-height: 1.25; letter-spacing: 0; text-transform: none; color: var(--muted); opacity: .9; margin-top: 1px; white-space: normal; }
+h1 > .en-sub { font-size: 14px; margin-top: 2px; } h2 > .en-sub, h3 > .en-sub { font-size: 12.5px; }
+.en-sub-in { display: inline; font-size: .85em; opacity: .75; }
+.en-sub-wrap { flex-wrap: wrap; } .en-sub-wrap > .en-sub { flex-basis: 100%; text-align: inherit; }
+.btn > .en-sub, button > .en-sub { color: inherit; opacity: .65; }
+.tabs a .en-sub { font-size: 9.5px; margin-top: -1px; }
 .ladder { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 14px 0 6px; }
 .ladder div { height: 34px; border-radius: 10px; background: var(--line); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; color: var(--muted); }
 .ladder .past { background: var(--sauge); color: var(--ink); } .ladder .now { background: var(--ink); color: #fff; }
+
+/* v1.4 voice conversations */
+.bubble.blur .txt { filter: blur(6px); cursor: pointer; user-select: none; }
+.bubble.blur .txt::after { content: ''; }
+.btn.rec { background: var(--framboise) !important; color: #fff !important; animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { opacity: .7; } }
+
+/* v1.4 verb gym, dialogues, dashboard */
+.opt.meh { background: var(--beurre); border-color: #EAD9A5; }
+.verb-cue { text-align: center; padding: 6px 0 2px; }
+.verb-cue .who { font-family: 'Fraunces', serif; font-size: 30px; font-weight: 600; }
+.verb-cue .inf { font-family: 'Fraunces', serif; font-size: 24px; margin: 6px 0 10px; color: var(--bleu); }
+.verb-cue small { display: block; font-family: 'DM Sans', sans-serif; font-size: 12px; font-weight: 400; color: var(--muted); font-style: italic; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-toggle { border: 1px solid var(--line); background: var(--card); border-radius: 14px; padding: 8px 12px; font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; text-align: left; }
+.chip-toggle small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
+.chip-toggle.on { background: var(--ink); color: #fff; border-color: var(--ink); } .chip-toggle.on small { color: #D8DCEA; }
+table.conj, table.trend { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.conj th, table.trend th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); text-align: left; font-weight: 600; padding: 4px 4px 8px; }
+table.conj td, table.trend td { padding: 7px 4px; border-top: 1px solid var(--line); }
+.chart-title { font-size: 13px; font-weight: 600; margin: 16px 0 6px; color: var(--ink); }
+.bars-v { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; height: 84px; align-items: end; border-bottom: 1px solid var(--line); }
+.bars-v .bv { position: relative; height: 100%; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-end; background: none; border: 0; padding: 0 3px; cursor: pointer; }
+.bars-v .bv i { display: block; width: 100%; max-height: calc(100% - 16px); background: var(--bleu); border-radius: 4px 4px 0 0; }
+.bars-v .bv.on i { background: var(--ink); }
+.bars-v .lab { order: -1; text-align: center; font-size: 11px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
+.chart-cap { margin-top: 6px; text-transform: none; letter-spacing: 0; }
+.chat.static { padding-bottom: 12px; min-height: 0; }
