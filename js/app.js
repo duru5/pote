@@ -5,6 +5,7 @@ import * as ai from './ai.js';
 import { speak, stopSpeaking, canListen, listen, similarity, diffWords, norm, frVoices, sortedVoices, voiceKey, voiceLabel, voiceQuality } from './speech.js';
 import { VAPID_PUBLIC } from './config.js';
 import { GUIDE } from './guide.js';
+import * as notif from './notif.js';
 import * as gloss from './gloss.js';
 import { DIALOGUES } from './dialogues.js';
 import { SOURCES, TOPICS } from './ecoute.js';
@@ -184,7 +185,12 @@ function makeItem(type, existing = []) {
     if (!canListen) return makeItem('listen', existing);
     const it = pick(fresh(LISTEN.filter(x => x.lvl <= 2), x => 'k' + x.id)); return it && { type, item: it, key: 'k' + it.id };
   }
-  if (type === 'card') { const c = st.dueCards().find(c => !used.has('c' + c.id)); return c && { type, card: c, key: 'c' + c.id }; }
+  if (type === 'card') {
+    // From a notification with nothing due yet: practise the card coming up soonest.
+    const c = st.dueCards().find(c => !used.has('c' + c.id)) || (existing.length ? null : Object.values(s.cards).sort((a, b) => a.due - b.due)[0]);
+    return c && { type, card: c, key: 'c' + c.id };
+  }
+  if (type === 'fix') { const c = Object.values(s.cards).filter(c => c.kind === 'fix').sort((a, b) => a.due - b.due)[0]; return c ? { type: 'card', card: c, key: 'c' + c.id } : makeItem('say', existing); }
   return null;
 }
 
@@ -637,7 +643,7 @@ function viewEcoute() {
 
 // ================= BACKUP
 async function doBackup() {
-  const data = st.exportJSON().replace(/"apiKey":\s*"[^"]*"/, '"apiKey": ""');
+  const data = st.exportJSON().replace(/"apiKey":\s*"[^"]*"/, '"apiKey": ""').replace(/"ghToken":\s*"[^"]*"/, '"ghToken": ""');
   const name = `pote-sauvegarde-${today()}.json`;
   const file = new File([data], name, { type: 'application/json' });
   try {
@@ -1255,6 +1261,11 @@ function viewMe() {
 }
 
 // ================= SETTINGS
+function notifStats() {
+  const n = S().notif; if (!n || !Object.keys(n.recv).length) return '';
+  const hs = Object.keys(n.recv).sort((a, b) => a - b);
+  return `<div class="small muted" style="margin-top:8px" data-nogloss>Your response rate by hour: ${hs.map(h => `${h}h ${n.open[h] || 0}/${n.recv[h]}`).join(' · ')}</div>`;
+}
 function viewSettings() {
   const s = S().settings;
   const voices = sortedVoices();
@@ -1292,6 +1303,15 @@ function viewSettings() {
       <p class="small muted" style="margin:4px 0 10px">${standalone ? 'Active les notifs, puis copie le code dans GitHub (voir SETUP.md).' : 'Ajoute d\'abord l\'app à ton écran d\'accueil (Partager → Sur l\'écran d\'accueil), puis reviens ici depuis l\'app.'}</p>
       <button class="btn small" id="notif" ${standalone && 'PushManager' in window ? '' : 'disabled'}>Activer les rappels</button>
       <div id="subout"></div>
+      <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">
+        <b>Rappels intelligents</b>
+        <p class="small muted" style="margin:4px 0 8px" data-nogloss>Lets the reminder job skip days you've already practised and learn the hours you actually respond to. Needs a GitHub token that can only touch gists (setup in SETUP.md). The app keeps a tiny secret gist with practice days and hour stats, nothing you wrote.</p>
+        <input type="password" id="ghtok" value="${esc(s.ghToken || '')}" placeholder="github_pat_…" autocomplete="off">
+        <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn small soft" id="ghsync">Synchroniser</button>
+          <label class="small row" style="gap:6px;align-items:center"><input type="checkbox" id="npause" ${s.notifPaused ? 'checked' : ''} style="width:auto"> Pause (vacances)</label></div>
+        <div id="ghout" class="small" style="margin-top:8px">${S().gistId ? `Gist : <code>${esc(S().gistId)}</code>${S().lastSync ? ` · synchro ${new Date(S().lastSync).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` : ''}</div>
+        ${notifStats()}
+      </div>
     </div>
     <div class="card">
       <b>Mes données</b>
@@ -1309,6 +1329,15 @@ function viewSettings() {
   $('#key').onchange = e => { set('apiKey', e.target.value.replace(/\s+/g, '')); update(x => { delete x.flags.keyBad; delete x.flags.credits; delete x.flags.keyOk; }); };
   $('#kexp').onchange = e => set('keyExpires', e.target.value);
   $('#autoplay').onchange = e => set('autoplay', e.target.checked);
+  $('#ghtok').onchange = e => set('ghToken', e.target.value.trim());
+  $('#npause').onchange = e => { set('notifPaused', e.target.checked); notif.sync().catch(() => {}); };
+  $('#ghsync').onclick = async () => {
+    set('ghToken', $('#ghtok').value.trim());
+    const b = $('#ghsync'); b.disabled = true; b.innerHTML = '<span class="spinner"></span>';
+    try { const id = await notif.sync(); $('#ghout').innerHTML = id ? `✓ Synchro OK. Gist : <code>${esc(id)}</code><br><span class="muted" data-nogloss>One-time step: add this ID as the repo variable POTE_GIST (SETUP.md), or send it to Claude.</span>` : 'Ajoute un jeton d\'abord.'; }
+    catch (e) { $('#ghout').innerHTML = `<span style="color:var(--framboise)">${esc(e.message)}</span>`; }
+    b.disabled = false; b.textContent = 'Synchroniser';
+  };
   $('#voice').onchange = e => { stopSpeaking(); set('voice', e.target.value); }; // never auto-plays: use ▶ Tester la voix
   $('#rate').oninput = e => { set('rate', +e.target.value); $('#ratev').textContent = e.target.value; };
   $('#test').onclick = async () => {
@@ -1329,7 +1358,7 @@ function viewSettings() {
     } catch (e) { $('#subout').innerHTML = `<p class="small" style="color:var(--framboise)">${esc(e.message)}</p>`; }
   };
   $('#exp').onclick = () => doBackup();
-  const restore = t => { try { const key = S().settings.apiKey; st.importJSON(t); update(x => { if (!x.settings.apiKey) x.settings.apiKey = key; }); toast('Importé'); viewSettings(); } catch { toast('Fichier invalide'); } };
+  const restore = t => { try { const key = S().settings.apiKey, gtok = S().settings.ghToken; st.importJSON(t); update(x => { if (!x.settings.apiKey) x.settings.apiKey = key; if (!x.settings.ghToken) x.settings.ghToken = gtok; }); toast('Importé'); viewSettings(); } catch { toast('Fichier invalide'); } };
   $('#imp').onclick = () => { const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json,text/plain'; f.onchange = async () => { if (f.files[0]) restore(await f.files[0].text()); }; f.click(); };
   $('#reset').onclick = () => { if (confirm('Effacer toute ta progression ? Impossible à annuler.')) { st.resetAll(); toast('Effacé'); location.hash = '#/'; } };
 }
@@ -1428,6 +1457,9 @@ function route() {
   }
 }
 st.migrateCards(byId);
+st.onTick(() => notif.onPractice());
+notif.sync().catch(() => {});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') notif.sync().catch(() => {}); });
 window.addEventListener('hashchange', route);
 const refreshHome = () => { if (!location.hash || location.hash === '#/') viewHome(); };
 window.addEventListener('online', () => { refreshHome(); processQueue(); });

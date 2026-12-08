@@ -4,7 +4,7 @@ const KEY = 'pote.v1';
 const DAY = 86400000;
 
 const fresh = () => ({
-  settings: { apiKey: '', name: '', about: '', voice: '', rate: 0.95, slangLevel: 5, keyExpires: '', gloss: 'auto' },
+  settings: { apiKey: '', name: '', about: '', voice: '', rate: 0.95, slangLevel: 5, keyExpires: '', gloss: 'auto', ghToken: '', notifPaused: false },
   flags: {},        // keyOk, keyBad, credits: timestamps; guideSeen
   pendingBilan: null,
   cards: {},        // id -> {id, kind: vocab|fix, stage: recog|prod, fr, en, ex, exEn, note, reg, src, due, ivl, ease, reps, lapses, added}
@@ -45,7 +45,9 @@ export const today = (d = new Date()) => {
 };
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
-export function tick(n = 1) { update(s => { const k = today(); s.days[k] = (s.days[k] || 0) + n; }); }
+const tickHooks = [];
+export const onTick = f => tickHooks.push(f);
+export function tick(n = 1) { update(s => { const k = today(); s.days[k] = (s.days[k] || 0) + n; }); tickHooks.forEach(f => { try { f(); } catch {} }); }
 
 // ---- Spaced repetition (SM-2 style, gentle). grade: 0 raté, 1 dur, 2 bien, 3 facile
 // Every expression goes through two stages:

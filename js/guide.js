@@ -92,6 +92,11 @@ export const GUIDE = `
   <p style="margin-bottom:0">In <b>Discuter</b>, tap 🎤 to speak instead of typing, or <b>📞 Mode appel</b> for a voice-only call: you hear the reply first and its text stays blurred until you tap it.</p>
 </div>
 
+<div class="card">
+  <h3>🔔 Les rappels</h3>
+  <p style="margin-bottom:0">At most <b>2 a day</b>, never before 8h or after 21h. Once you've practised that day, they stop. With <b>Rappels intelligents</b> on (Réglages, setup in SETUP.md), they also move to the hours you actually answer, and half of them ask you a real card: « Comment on dit … ? ». Going away? <b>Pause</b> in Réglages.</p>
+</div>
+
 <div class="card tint-beurre">
   <h3>🇬🇧 Les sous-titres (English subtitles)</h3>
   <p>The app's own French (titles, buttons, instructions) has a small <i>English line in italics</i> underneath. They're training wheels, and they <b>come off as you level up</b>:</p>

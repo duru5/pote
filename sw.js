@@ -1,13 +1,13 @@
 // Offline cache + push notifications. Bump VERSION on every deploy.
-const VERSION = 'pote-v1.4.1';
-const CORE = ['./', 'index.html', 'styles.css?v=8', 'manifest.webmanifest', 'js/app.js?v=8', 'js/content.js', 'js/store.js', 'js/ai.js', 'js/speech.js', 'js/config.js', 'js/guide.js', 'js/gloss.js', 'js/verbs.js', 'js/dialogues.js', 'js/ecoute.js',
+const VERSION = 'pote-v1.5.0';
+const CORE = ['./', 'index.html', 'styles.css?v=9', 'manifest.webmanifest', 'js/app.js?v=9', 'js/content.js', 'js/store.js', 'js/ai.js', 'js/speech.js', 'js/config.js', 'js/guide.js', 'js/gloss.js', 'js/verbs.js', 'js/dialogues.js', 'js/ecoute.js', 'js/notif.js',
   'vendor/anthropic-sdk.mjs', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== 'pote-meta').map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 // Same-origin files: use the network if it answers within 2.5 s (so updates land), otherwise the cache.
@@ -37,17 +37,34 @@ self.addEventListener('fetch', e => {
   else if (/fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) e.respondWith(cacheFirst(e.request));
 });
 
+// Reminder bookkeeping shared with the app (Cache Storage 'pote-meta'): what arrived, what got tapped.
+async function meta(key, val) {
+  const c = await caches.open('pote-meta');
+  if (val === undefined) { const r = await c.match('/meta/' + key); return r ? r.json() : null; }
+  return c.put('/meta/' + key, new Response(JSON.stringify(val), { headers: { 'content-type': 'application/json' } }));
+}
+async function logEvent(ev) { const l = (await meta('log')) || []; l.push(ev); await meta('log', l.slice(-200)); }
+
 self.addEventListener('push', e => {
   let data = {};
   try { data = e.data ? e.data.json() : {}; } catch { data = { body: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(data.title || 'Pote', {
-    body: data.body || 'T\'as 2 minutes ?',
-    icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
-    data: { url: data.url || './#/session/2' }, tag: data.tag || 'pote-nudge',
-  }));
+  e.waitUntil((async () => {
+    // Half of the regular nudges become a real question from a card you're learning (stays on the phone).
+    if (data.kind === 'nudge') {
+      const p = await meta('prompt').catch(() => null);
+      if (p && p.en && Date.now() - p.ts < 4 * 864e5 && Math.random() < 0.5) { data.body = `Comment on dit « ${p.en} » ? Réponds en 1 min.`; data.url = './#/drill/card'; }
+    }
+    await logEvent({ type: 'recv', slot: data.slot, ts: Date.now() }).catch(() => {});
+    await self.registration.showNotification(data.title || 'Pote', {
+      body: data.body || 'T\'as 2 minutes ?',
+      icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
+      data: { url: data.url || './#/session/2', slot: data.slot }, tag: data.tag || 'pote-nudge',
+    });
+  })());
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
+  logEvent({ type: 'open', slot: e.notification.data.slot, ts: Date.now() }).catch(() => {});
   const target = new URL(e.notification.data.url, self.registration.scope);
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     const c = list[0];
