@@ -6,6 +6,7 @@ import { speak, stopSpeaking, canListen, listen, similarity, diffWords, norm, fr
 import { VAPID_PUBLIC } from './config.js';
 import { GUIDE } from './guide.js';
 import * as notif from './notif.js';
+import * as daily from './daily.js';
 import * as gloss from './gloss.js';
 import { DIALOGUES } from './dialogues.js';
 import { SOURCES, TOPICS } from './ecoute.js';
@@ -120,6 +121,7 @@ function viewHome() {
       <textarea id="hw" rows="2" placeholder="Écris n'importe quoi à Pote… français, anglais, tout mélangé." autocapitalize="sentences">${esc(sessionStorage.getItem('draft') || '')}</textarea>
       <div class="row between" style="margin-top:8px"><span class="small muted">✍️ Pote te corrige</span><button class="btn small" id="hwgo">Envoyer</button></div>
     </div>
+    ${daily.homeCard()}
     ${statusBanners().replaceAll('margin:14px 0 0', 'margin:0 0 14px')}
 
     <div class="card tint-peche">
@@ -1266,7 +1268,7 @@ function progressCard(s) {
   ${costCard(s)}`;
 }
 // API spend, estimated from the tokens each call reports. Shown on Moi and in Réglages.
-const FEAT_FR = { discuter: '💬 Discuter', brouillon: '✍️ Brouillon', exercices: '🎯 Exercices', questions: '❓ Questions', bilan: '🧭 Bilan', kits: '🧳 Kits', lectures: '📖 Lectures', autre: 'Autre' };
+const FEAT_FR = { histoire: '📰 Histoire du jour', discuter: '💬 Discuter', brouillon: '✍️ Brouillon', exercices: '🎯 Exercices', questions: '❓ Questions', bilan: '🧭 Bilan', kits: '🧳 Kits', lectures: '📖 Lectures', autre: 'Autre' };
 const usd = v => v < 0.01 && v > 0 ? '< 0,01 $' : v.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
 function costCard(s) {
   const now = new Date(), m = st.today().slice(0, 7), pm = st.today(new Date(now.getFullYear(), now.getMonth() - 1, 15)).slice(0, 7);
@@ -1545,6 +1547,7 @@ function route() {
     case 'journal': return b === 'envoyer' ? viewJournal(true) : b ? viewJournalEntry(b) : viewJournal();
     case 'lessons': return viewLessons(anchor);
     case 'read': return viewRead(b);
+    case 'histoire': return daily.view(b, { render, topBar, toast, I, errorCard, loading });
     case 'pack': return viewPack(b);
     case 'grammar': return viewGrammar(b);
     case 'convo': return viewConvo(b);
@@ -1560,6 +1563,7 @@ function route() {
   }
 }
 st.migrateCards(byId); st.backfillContext();
+daily.ensure().then(e => { if (e && (location.hash || '#/') === '#/') viewHome(); }).catch(() => {});
 st.onTick(() => notif.onPractice());
 notif.sync().catch(() => {});
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') notif.sync().catch(() => {}); });

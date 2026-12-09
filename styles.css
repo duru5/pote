@@ -292,3 +292,17 @@ mark.fixme { background: color-mix(in srgb, var(--rose) 70%, transparent); color
 .para { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .hear-pill { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(88px + env(safe-area-inset-bottom)); z-index: 60; border: 0; border-radius: 999px; padding: 10px 16px; background: var(--ink); color: var(--card); font: inherit; font-size: 15px; box-shadow: 0 6px 20px rgba(0,0,0,.18); max-width: 88vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trend.cost td:first-child { text-align: left; }
+
+/* v1.7 histoire du jour */
+.story { font-family: var(--serif, Georgia, serif); font-size: 21px; line-height: 1.6; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.story .tw { border-bottom: 2px dotted color-mix(in srgb, var(--ink) 25%, transparent); }
+.story .tw.added { background: var(--sauge); border-bottom-color: transparent; border-radius: 4px; }
+.wsheet { position: fixed; left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 60; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 14px 16px; box-shadow: 0 10px 30px rgba(0,0,0,.14); max-width: 520px; margin: 0 auto; }
+#selbar { display: flex; align-items: center; gap: 6px; padding: 6px; }
+#selbar.hidden { display: none; }
+#selbar button { border: 0; background: transparent; color: inherit; font: inherit; padding: 6px 10px; border-radius: 999px; }
+#selbar button[data-a] { background: var(--card); color: var(--ink); font-weight: 600; }
+#selbar .sel-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46vw; font-size: 14px; }
+.wsheet { padding-right: 44px; }
+.ws-x { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--bg); color: var(--ink-soft, #667); font-size: 14px; cursor: pointer; }
+body.sheet-open main { padding-bottom: 200px; }

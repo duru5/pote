@@ -260,3 +260,29 @@ export async function askPote(question) {
 export async function testKey() {
   return ask({ feat: 'autre', effort: 'low', max_tokens: 200, system: 'Reply with one short friendly sentence in French.', messages: [{ role: 'user', content: 'Dis bonjour.' }] });
 }
+
+// ---------- Histoire du jour: one cheap call a day. Every word a learner might not know comes glossed,
+// so tapping words to add them costs nothing.
+const DAILY = obj({
+  title: str, title_en: str,
+  sentences: arr(obj({ fr: str, en: str })),
+  words: arr(obj({ text: str, fr: str, en: str, reg: num, note: str })),
+});
+const DAILY_TOPICS = ['a small disaster at work', 'a weird neighbour', 'a first date that goes sideways', 'the métro at rush hour', 'a market on Sunday morning', 'a group chat drama', 'a bakery queue', 'a lost phone', 'a football match at the bar', 'a rainy weekend', 'a flatmate argument', 'a job interview', 'a wedding', 'the doctor', 'a delivery that never comes', 'a road trip', 'a birthday surprise', 'a gym fail', 'a cat that escapes', 'a terrible haircut', 'apartment hunting', 'a strike day', 'a summer heatwave', 'meeting an old friend', 'a cooking disaster', 'a concert', 'a train delay', 'a dinner with the in-laws', 'a dating app', 'a museum visit'];
+export async function genDaily({ lvl, date, reuse = [], avoid = [] }) {
+  const seed = [...date].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 7);
+  const topic = DAILY_TOPICS[Math.abs(seed) % DAILY_TOPICS.length];
+  return ask({ feat: 'histoire', fast: true, effort: 'low', schema: DAILY, max_tokens: 6000,
+    messages: [{ role: 'user', content: `Write today's "histoire du jour": a tiny story that reads in about a minute, like a 60-second video. Topic: ${topic}. Level: ${lvl || 'A2'} (stretch slightly above it).
+- 6–9 short sentences, 80–130 words in total, modern spoken Paris French (dropped "ne", "on", a little slang, at most one dialogue line or two). Give it a small twist or punchline at the end.${reuse.length ? `\n- Naturally reuse a few of these words the learner is studying: ${reuse.join(', ')}.` : ''}${avoid.length ? `\n- Don't repeat these recent titles: ${avoid.join(' / ')}.` : ''}
+- title: short French title. title_en: its English.
+- sentences: each with its English translation.
+- words: a glossary of EVERY word or expression a ${lvl || 'A2'} learner might not know, at least 25 entries. text = exactly as it appears in the sentence (same spelling, case and apostrophes, so it can be found in the text). fr = dictionary form to learn (infinitive for verbs, "le/la" + noun, the whole idiom for expressions). Multi-word expressions are one entry (e.g. "en avoir marre", "du coup"). en = short English meaning in this context. reg: 1 courant, 2 familier, 3 argot. note: very short usage note or "".` }],
+  });
+}
+const GLOSS1 = obj({ fr: str, en: str, reg: num, note: str });
+export async function glossWord(text, sentence) {
+  return ask({ feat: 'histoire', fast: true, effort: 'low', schema: GLOSS1, max_tokens: 400,
+    messages: [{ role: 'user', content: `In this sentence: « ${sentence} », what does « ${text} » mean? fr = dictionary form to learn (infinitive for verbs, le/la + noun, whole expression for idioms). en = short English meaning in this context. reg 1 courant, 2 familier, 3 argot. note = very short usage note or "".` }],
+  });
+}
