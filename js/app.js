@@ -9,7 +9,7 @@ import * as notif from './notif.js';
 import * as daily from './daily.js';
 import * as gloss from './gloss.js';
 import { DIALOGUES } from './dialogues.js';
-import { SOURCES, TOPICS } from './ecoute.js';
+import { SOURCES, shortSearch } from './ecoute.js';
 import { VERBS, TENSES, PRON, PRON_EN, conj, variants } from './verbs.js';
 
 const app = document.getElementById('app');
@@ -623,35 +623,47 @@ function viewKit(id) {
 const dayIndex = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 864e5);
 function viewEcoute() {
   const s = S(), di = dayIndex();
-  const src = SOURCES[di % SOURCES.length], topic = TOPICS[(di * 7) % TOPICS.length];
-  const url = src.url(topic);
   const log = (s.ecoute || {})[today()] || {};
+  // Learner channels come up more often below B1.
+  const lvl = gloss.levelNum(st.currentCefr());
+  const pool = SOURCES.flatMap(x => Array(x.kind === 'apprenants' && lvl < 3 ? 2 : 1).fill(x));
+  const pickId = sessionStorage.getItem('ecsrc') || log.src;
+  const src = SOURCES.find(x => x.id === pickId) || pool[di % pool.length];
   render(`${topBar('Écoute du jour', '#/lessons')}
-    <p class="muted" style="margin:-6px 0 14px" data-nogloss>Real French, real speed. 60–90 seconds is enough: the goal is getting used to how people actually talk, not understanding everything.</p>
+    <p class="muted" style="margin:-6px 0 14px" data-nogloss>Real French at real speed, one clip of a minute or less. You don't have to understand everything; the goal is getting used to how people actually talk.</p>
     <div class="card tint-peche">
-      <div class="tiny">Aujourd'hui</div><h2 style="margin:4px 0 2px">${esc(src.name)}</h2><p class="small muted" style="margin:0 0 10px" data-nogloss>${esc(src.what)} · ${esc(src.lvl)}</p>
-      <div class="row" style="gap:8px;flex-wrap:wrap"><span class="chip ciel">${esc(topic.fr)}</span><span class="small muted">${esc(topic.en)}</span></div>
-      <a class="btn block" style="margin-top:14px" href="${esc(url)}" target="_blank" rel="noopener">▶ Ouvrir (${esc(src.where)})</a>
+      <div class="row between"><span class="tiny">Aujourd'hui</span><span class="chip ${src.kind === 'apprenants' ? 'sage' : 'ciel'}">${src.kind === 'apprenants' ? 'pour apprenants' : 'vrais Français'}</span></div>
+      <h2 style="margin:4px 0 2px">${esc(src.name)}</h2><p class="small muted" style="margin:0 0 10px" data-nogloss>${esc(src.what)} · ${esc(src.lvl)}</p>
+      <a class="btn block" id="open" href="${esc(src.url)}" target="_blank" rel="noopener">▶ Ouvrir les Shorts</a>
+      <p class="small muted" style="margin:8px 0 0" data-nogloss>Opens the channel's Shorts in YouTube: clips of 60 s or less. Pick any one that looks fun.</p>
     </div>
     <div class="card"><b>Comment écouter</b><ol class="small" style="padding-left:18px;margin:8px 0 0" data-nogloss>
-      <li>Pick any clip, play <b>60–90 s without subtitles</b>. Catch what you can.</li>
-      <li>Replay the same bit <b>with French subtitles</b> if there are any. Spot what you missed.</li>
-      <li>Come back here and note what you got.</li></ol>
+      <li>Watch one clip <b>without captions</b>. Catch what you can.</li>
+      <li>Watch it again <b>with captions on</b> (⋯ → Captions). Spot what you missed.</li>
+      <li>Come back here and write down what you got.</li></ol>
       <p class="small muted" style="margin:10px 0 0" data-nogloss>Listen for: ${esc(src.listen)}</p></div>
     <div class="card"><b>T'as compris quoi ?</b>
       <label class="field" style="margin-top:8px"><span>Qui parle, de quoi ? (en français si tu peux)</span><textarea id="gist" style="min-height:70px">${esc(log.gist || '')}</textarea></label>
       <label class="field"><span>Des mots ou expressions entendus</span><input type="text" id="words" value="${esc(log.words || '')}" placeholder="ex : genre, du coup, chelou"></label>
       <div class="grid2"><button class="btn soft" id="save">Enregistrer</button><button class="btn" id="tojournal">Corriger en brouillon</button></div>
     </div>
+    <div class="section-title"><h2>Autres chaînes</h2><span class="small muted">clips courts</span></div>
+    <div class="card" style="padding:4px 14px">${SOURCES.filter(x => x.id !== src.id).map(x => `<div class="list-row" data-src="${x.id}"><div class="ico" style="background:${x.kind === 'apprenants' ? 'var(--sauge)' : 'var(--bleu-soft)'}">▶</div><div class="meta"><b>${esc(x.name)}</b><span data-nogloss>${esc(x.what)} · ${esc(x.lvl)}</span></div></div>`).join('')}</div>
+    <div class="card flat"><b class="small">Un sujet précis ?</b>
+      <div class="row" style="margin-top:8px"><input type="text" id="topic" placeholder="ex : la bouffe, le foot, Paris"><button class="btn bleu" id="tsearch">→</button></div>
+      <p class="small muted" style="margin:6px 0 0" data-nogloss>Searches YouTube for French videos under 4 minutes.</p></div>
     ${Object.keys(s.ecoute || {}).length ? `<p class="small muted" style="text-align:center">${Object.keys(s.ecoute).length} écoute${Object.keys(s.ecoute).length > 1 ? 's' : ''} au total</p>` : ''}`, 'lessons');
   const save = () => {
     const gist = $('#gist').value.trim(), words = $('#words').value.trim();
-    update(x => { x.ecoute = x.ecoute || {}; x.ecoute[today()] = { src: src.id, topic: topic.fr, gist, words }; });
+    update(x => { x.ecoute = x.ecoute || {}; x.ecoute[today()] = { src: src.id, gist, words }; });
     if (!log.gist && !log.words && (gist || words)) st.tick(2);
     return gist;
   };
   $('#save').onclick = () => { save(); toast('Enregistré'); };
   $('#tojournal').onclick = () => { const g = save(); sessionStorage.setItem('draft', g || ''); location.hash = '#/journal'; };
+  $$('[data-src]').forEach(r => r.onclick = () => { sessionStorage.setItem('ecsrc', r.dataset.src); viewEcoute(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  const ts = () => { const q = $('#topic').value.trim(); if (q) window.open(shortSearch(q + ' français'), '_blank', 'noopener'); };
+  $('#tsearch').onclick = ts; $('#topic').onkeydown = e => { if (e.key === 'Enter') ts(); };
 }
 
 // ================= BACKUP
