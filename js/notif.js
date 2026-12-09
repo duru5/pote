@@ -73,6 +73,7 @@ export async function sync() {
   if (res.status === 401 || res.status === 403) throw new Error(`GitHub a refusé le jeton (${res.status}). Il lui faut la permission « Gists : read and write ».`);
   if (!res.ok) throw new Error(`GitHub : erreur ${res.status}`);
   update(x => { x.lastSync = Date.now(); });
+  backupToGist().catch(e => console.warn('backup', e.message));
   return S().gistId;
 }
 
@@ -84,4 +85,47 @@ export function schedule(practice = false) {
   if (firstToday) update(x => { x.lastSyncPractice = today(); });
   clearTimeout(timer);
   timer = setTimeout(() => sync().catch(e => console.warn('sync', e.message)), firstToday ? 500 : 120000);
+}
+
+// ---------- Automatic backup to a second secret gist (same gist-only token).
+// Once a day at most, only if something changed. Keys (Claude + GitHub) are never included.
+// GitHub keeps every revision of a gist, so older backups stay reachable too.
+const BACKUP_FILE = 'pote-backup.json';
+const cleanExport = () => { const d = JSON.parse(JSON.stringify(S())); d.settings.apiKey = ''; d.settings.ghToken = ''; return JSON.stringify(d); };
+const hash = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
+
+async function findBackupGist() {
+  const r = await gh('/gists?per_page=100');
+  if (!r.ok) return null;
+  const g = (await r.json()).find(x => x.files && x.files[BACKUP_FILE]);
+  return g ? g.id : null;
+}
+export async function backupToGist({ force = false } = {}) {
+  const s = S();
+  if (!s.settings.ghToken || navigator.onLine === false) return { skipped: 'no-token' };
+  const data = cleanExport();
+  // Ignore fields that change on every sync, so "nothing changed" really means nothing.
+  const h = hash(data.replace(/"(lastSync|lastGistBackup|backupHash|lastSyncPractice)":[^,}]*/g, ''));
+  if (!force && s.backupHash === h && Date.now() - (s.lastGistBackup || 0) < 7 * 864e5) return { skipped: 'unchanged' };
+  if (!force && Date.now() - (s.lastGistBackup || 0) < 20 * 3600e3) return { skipped: 'recent' };
+  const files = { [BACKUP_FILE]: { content: data } };
+  let id = s.backupGistId || await findBackupGist(), res;
+  if (id) res = await gh(`/gists/${id}`, { method: 'PATCH', body: JSON.stringify({ files }) });
+  if (!id || res.status === 404) {
+    res = await gh('/gists', { method: 'POST', body: JSON.stringify({ description: 'Pote: automatic backup of my French progress (secret).', public: false, files }) });
+    if (res.ok) id = (await res.json()).id;
+  }
+  if (!res.ok) throw new Error(`Sauvegarde GitHub : erreur ${res.status}`);
+  update(x => { x.backupGistId = id; x.lastGistBackup = Date.now(); x.backupHash = h; });
+  return { ok: true, id };
+}
+// Returns the backup's JSON text (works on a new phone too: it finds the gist with the token).
+export async function fetchBackup() {
+  const id = S().backupGistId || await findBackupGist();
+  if (!id) throw new Error('Aucune sauvegarde trouvée sur GitHub.');
+  const r = await gh(`/gists/${id}`);
+  if (!r.ok) throw new Error(`GitHub : erreur ${r.status}`);
+  const g = await r.json(), f = g.files[BACKUP_FILE];
+  const txt = f.truncated ? await (await fetch(f.raw_url)).text() : f.content;
+  return { id, txt, date: Date.parse(g.updated_at) };
 }

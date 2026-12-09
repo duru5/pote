@@ -1315,7 +1315,13 @@ function viewSettings() {
     </div>
     <div class="card">
       <b>Mes données</b>
-      <p class="small muted" style="margin:4px 0 10px">${S().lastBackup ? `Dernière sauvegarde : ${new Date(S().lastBackup).toLocaleDateString('fr-FR')}. ` : ''}Tout est stocké sur ce téléphone. Exporte de temps en temps pour une sauvegarde.</p>
+      <p class="small muted" style="margin:4px 0 10px">Tout est stocké sur ce téléphone. Exporte de temps en temps pour une sauvegarde.</p>
+      <div class="card flat ${S().lastGistBackup ? 'tint-sauge' : ''}" style="margin:0 0 12px;padding:12px">
+        <b class="small">☁️ Sauvegarde auto sur GitHub</b>
+        <p class="small muted" style="margin:4px 0 8px" data-nogloss>${s.ghToken ? (S().lastGistBackup ? `On. Last backup ${new Date(S().lastGistBackup).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Daily when something changed, into a secret gist (keys never included). Restore works on a new phone with the same token.` : 'On. First backup happens at the next sync.') : 'Add the GitHub token in Rappels intelligents above to turn it on.'}</p>
+        ${s.ghToken ? `<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small soft" id="gbk">Sauvegarder maintenant</button><button class="btn small soft" id="grs">Restaurer depuis GitHub</button></div><div id="gbout" class="small" style="margin-top:6px"></div>` : ''}
+      </div>
+      ${S().lastBackup ? `<p class="small muted" style="margin:0 0 8px">Dernier fichier exporté : ${new Date(S().lastBackup).toLocaleDateString('fr-FR')}.</p>` : ''}
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small soft" id="exp">Exporter</button><button class="btn small soft" id="imp">Importer</button><button class="btn small soft" id="reset" style="color:var(--framboise)">Tout effacer</button></div>
     </div>
     <a class="btn block soft" href="#/guide" style="margin-bottom:14px">📘 Le guide de Pote</a>
@@ -1358,6 +1364,18 @@ function viewSettings() {
     } catch (e) { $('#subout').innerHTML = `<p class="small" style="color:var(--framboise)">${esc(e.message)}</p>`; }
   };
   $('#exp').onclick = () => doBackup();
+  if ($('#gbk')) $('#gbk').onclick = async () => {
+    const b = $('#gbk'); b.disabled = true; b.innerHTML = '<span class="spinner"></span>';
+    try { await notif.backupToGist({ force: true }); toast('Sauvegardé sur GitHub ✓'); viewSettings(); }
+    catch (e) { $('#gbout').innerHTML = `<span style="color:var(--framboise)">${esc(e.message)}</span>`; b.disabled = false; b.textContent = 'Sauvegarder maintenant'; }
+  };
+  if ($('#grs')) $('#grs').onclick = async () => {
+    try {
+      const { txt, date } = await notif.fetchBackup();
+      if (!confirm(`Remplacer ta progression sur ce téléphone par la sauvegarde du ${new Date(date).toLocaleString('fr-FR')} ?`)) return;
+      restore(txt);
+    } catch (e) { $('#gbout').innerHTML = `<span style="color:var(--framboise)">${esc(e.message)}</span>`; }
+  };
   const restore = t => { try { const key = S().settings.apiKey, gtok = S().settings.ghToken; st.importJSON(t); update(x => { if (!x.settings.apiKey) x.settings.apiKey = key; if (!x.settings.ghToken) x.settings.ghToken = gtok; }); toast('Importé'); viewSettings(); } catch { toast('Fichier invalide'); } };
   $('#imp').onclick = () => { const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json,text/plain'; f.onchange = async () => { if (f.files[0]) restore(await f.files[0].text()); }; f.click(); };
   $('#reset').onclick = () => { if (confirm('Effacer toute ta progression ? Impossible à annuler.')) { st.resetAll(); toast('Effacé'); location.hash = '#/'; } };
@@ -1389,7 +1407,8 @@ function statusBanners() {
     if (f.credits) out.push(card('tint-rose', `<b>💳 Plus de crédits API</b><p class="small" style="margin:4px 0 0">Recharge sur platform.claude.com → Billing (ou monte ta limite de dépense). Tout ce qui n'utilise pas Claude marche encore.</p>`));
   }
   const hasData = Object.keys(s.cards).length >= 5 || s.journal.length > 0;
-  if (hasData && (!s.lastBackup || Date.now() - s.lastBackup > 7 * 864e5)) out.push(card('tint-sauge', `<div class="row between"><span class="small"><b>💾 Sauvegarde de la semaine</b><br><span class="muted" data-nogloss>One tap → "Save to Files" (iCloud). Lost phone ≠ lost progress.</span></span><button class="btn small" data-backup>Sauvegarder</button></div>`));
+  const gistOk = s.lastGistBackup && Date.now() - s.lastGistBackup < 8 * 864e5;
+  if (hasData && !gistOk && (!s.lastBackup || Date.now() - s.lastBackup > 7 * 864e5)) out.push(card('tint-sauge', `<div class="row between"><span class="small"><b>💾 Sauvegarde de la semaine</b><br><span class="muted" data-nogloss>One tap → "Save to Files" (iCloud). Lost phone ≠ lost progress.</span></span><button class="btn small" data-backup>Sauvegarder</button></div>`));
   const pend = s.journal.filter(j => !j.result).length + s.bilans.filter(b => b.pending).length;
   if (pend) out.push(card('', `<span class="small">⏳ ${pend} correction${pend > 1 ? 's' : ''} en attente${ai.online() ? '…' : ' de réseau'}</span>`));
   return out.join('');

@@ -89,7 +89,7 @@ const T = {
   'Une réponse possible': ['A possible answer', 2], 'Comment écouter': ['How to listen', 2], "T'as compris quoi ?": ['What did you get?', 2],
   'Qui parle, de quoi ? (en français si tu peux)': ['Who is talking, about what? (in French if you can)', 3], 'Des mots ou expressions entendus': ['Words or phrases you heard', 2],
   'Enregistrer': ['Save', 1], 'Corriger en brouillon': ['Get it corrected as a draft', 2], 'Sauvegarde de la semaine': ['Weekly backup', 2], 'Sauvegarder': ['Back up', 1],
-  'Lecture automatique': ['Auto-play audio', 1], 'Rappels intelligents': ['Smart reminders', 2], 'Synchroniser': ['Sync', 1], 'Pause (vacances)': ['Pause (holidays)', 1], 'Mode appel': ['Call mode', 1], 'Mode texte': ['Text mode', 1], 'Appuie et parle': ['Tap and talk', 2], 'Pote prépare ton kit…': ['Pote is building your kit…', 2],
+  'Lecture automatique': ['Auto-play audio', 1], 'Rappels intelligents': ['Smart reminders', 2], 'Sauvegarde auto sur GitHub': ['Automatic backup to GitHub', 2], 'Sauvegarder maintenant': ['Back up now', 2], 'Restaurer depuis GitHub': ['Restore from GitHub', 2], 'Synchroniser': ['Sync', 1], 'Pause (vacances)': ['Pause (holidays)', 1], 'Mode appel': ['Call mode', 1], 'Mode texte': ['Text mode', 1], 'Appuie et parle': ['Tap and talk', 2], 'Pote prépare ton kit…': ['Pote is building your kit…', 2],
 };
 const RX = [
   [/^Ouvrir \((.*)\)$/, 'Open ($1)', 1],
