@@ -123,20 +123,41 @@ export function deckStats() {
 function mistakeCard(s, m) {
   const id = 'm' + m.id;
   if (s.cards[id]) return;
-  s.cards[id] = { id, kind: 'fix', mistakeId: m.id, orig: m.original, fr: m.fixed, en: m.why || '', note: m.tag, reg: 1, src: m.source || 'mistake',
+  s.cards[id] = { id, kind: 'fix', mistakeId: m.id, orig: m.original, ctx: m.context || '', fr: m.fixed, en: m.why || '', note: m.tag, reg: 1, src: m.source || 'mistake',
     stage: 'prod', due: Date.now() + 20 * HOUR, ivl: 0, ease: 2.2, reps: 0, lapses: 0, added: Date.now() };
 }
-export function logMistakes(list, source) {
+// The sentence a mistake came from, so a fix card never shows a lone word with no context.
+const norm = t => String(t || '').toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
+export function findContext(frag, text) {
+  if (!frag || !text) return '';
+  const f = norm(frag), sents = String(text).split(/(?<=[.!?…\n])\s+/).map(x => x.trim()).filter(Boolean);
+  const hit = sents.find(x => norm(x).includes(f));
+  if (hit) return hit.length > 260 ? hit.slice(0, 260) + '…' : hit;
+  return text.length <= 220 && norm(text).includes(f.split(' ')[0]) ? text.trim() : '';
+}
+export function logMistakes(list, source, text = '') {
   update(s => {
     for (const m of list) {
       if (!m.original || !m.fixed || m.original.trim() === m.fixed.trim()) continue;
       const dup = s.mistakes.find(x => x.original.toLowerCase() === m.original.toLowerCase());
       if (dup) { dup.hits++; const c = s.cards['m' + dup.id]; if (c) { c.due = Math.min(c.due, Date.now() + DAY); } else mistakeCard(s, dup); continue; }
-      const nm = { id: uid(), date: Date.now(), original: m.original, fixed: m.fixed, why: m.why || '', tag: m.tag || 'autre', hits: 1, fixedCount: 0, source };
+      const nm = { id: uid(), date: Date.now(), original: m.original, fixed: m.fixed, why: m.why || '', tag: m.tag || 'autre', hits: 1, fixedCount: 0, source, context: findContext(m.original, text) };
       s.mistakes.unshift(nm);
       mistakeCard(s, nm);
     }
     s.mistakes = s.mistakes.slice(0, 300);
+  });
+}
+// Fill in context for mistakes saved before v1.6, from the journal and saved conversations.
+export function backfillContext() {
+  if (state.ctxVersion === 1) return;
+  update(s => {
+    const texts = [...s.journal.map(j => j.text), ...s.convos.flatMap(c => (c.turns || []).filter(t => t.who === 'me').map(t => t.text))];
+    for (const m of s.mistakes) {
+      if (!m.context) for (const t of texts) { const c = findContext(m.original, t); if (c) { m.context = c; break; } }
+      const c = s.cards['m' + m.id]; if (c && !c.ctx && m.context) c.ctx = m.context;
+    }
+    s.ctxVersion = 1;
   });
 }
 // One-time upgrade of data saved by v1.0/v1.1.

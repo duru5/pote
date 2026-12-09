@@ -116,6 +116,10 @@ function viewHome() {
       <button class="time t5" data-go="#/session/5"><b>5</b><span>min · tranquille</span></button>
       <button class="time t10" data-go="#/session/10"><b>10</b><span>min · motivé</span></button>
     </div>
+    <div class="card quickw">
+      <textarea id="hw" rows="2" placeholder="Écris n'importe quoi à Pote… français, anglais, tout mélangé." autocapitalize="sentences">${esc(sessionStorage.getItem('draft') || '')}</textarea>
+      <div class="row between" style="margin-top:8px"><span class="small muted">✍️ Pote te corrige</span><button class="btn small" id="hwgo">Envoyer</button></div>
+    </div>
     ${statusBanners().replaceAll('margin:14px 0 0', 'margin:0 0 14px')}
 
     <div class="card tint-peche">
@@ -144,6 +148,13 @@ function viewHome() {
   `, 'home');
   $$('[data-go]').forEach(b => b.onclick = () => location.hash = b.dataset.go);
   const add = $('#addwod'); if (add) add.onclick = () => { st.addCard(w); toast('Ajouté à ton deck'); viewHome(); };
+  const hw = $('#hw');
+  hw.oninput = () => { sessionStorage.setItem('draft', hw.value); hw.rows = hw.value.length > 60 || hw.value.includes('\n') ? 5 : 2; };
+  hw.oninput();
+  $('#hwgo').onclick = () => {
+    if (hw.value.trim().length < 3) { hw.focus(); return toast('Écris quelque chose d\'abord !'); }
+    location.hash = '#/journal/envoyer';
+  };
 }
 
 // ================= SESSIONS (micro-drills)
@@ -246,9 +257,7 @@ const DRILLS = {
     });
     if (c.kind === 'fix') {
       el.innerHTML = `
-        <p style="margin:0" class="small muted">Tu avais écrit :</p>
-        <div class="big-fr" style="font-size:24px;margin:8px 0 4px">« ${esc(c.orig)} »</div>
-        <p class="small" style="margin:0 0 12px">Corrige-le.</p>
+        ${fixPrompt(c)}
         <textarea id="ans" style="min-height:80px" autocapitalize="off" spellcheck="false">${esc(c.orig)}</textarea>
         <div id="fb"></div>
         <div class="next-bar" id="reveal"><button class="btn block">Vérifier</button></div>${grades}`;
@@ -257,8 +266,9 @@ const DRILLS = {
         const toFix = similarity(c.fr, a), toOrig = similarity(c.orig, a);
         const ok = toFix >= 0.85 && toFix > toOrig;
         $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'mid'}"><b>${ok ? 'Bien vu !' : 'La bonne version :'}</b><div class="row"><div class="natural" style="flex:1">${esc(c.fr)}</div>${speakBtn(c.fr)}</div><div class="small">${esc(c.en)}</div></div>`;
-        $('#reveal', el).classList.add('hidden'); showGrades(ok ? 2 : 0); speak(c.fr);
+        $('#reveal', el).classList.add('hidden'); $('#hint', el)?.remove(); showGrades(ok ? 2 : 0); speak(c.fr);
       };
+      if ($('#hint', el)) $('#hint', el).onclick = e => { e.target.outerHTML = `<div class="small" style="margin:-4px 0 10px;color:var(--ink-soft)">💡 ${esc(c.en)}</div>`; };
       return bind();
     }
     if (c.stage === 'prod') {
@@ -387,7 +397,7 @@ const DRILLS = {
       try {
         const r = await ai.checkAnswer(x.en, a, x.models);
         ok = r.verdict === 'parfait';
-        st.logMistakes(r.corrections || [], 'drill');
+        st.logMistakes(r.corrections || [], 'drill', a);
         const cls = { parfait: 'good', presque: 'mid', pas_encore: 'bad' }[r.verdict];
         const title = { parfait: 'Parfait !', presque: 'Presque !', pas_encore: 'Pas encore.' }[r.verdict];
         $('#fb', el).innerHTML = `<div class="feedback ${cls}"><b>${title}</b>
@@ -442,7 +452,7 @@ const DRILLS = {
 };
 
 // ================= JOURNAL
-function viewJournal() {
+function viewJournal(autoSend = false) {
   const s = S();
   const prompt = pick(WRITE_PROMPTS);
   render(`
@@ -490,7 +500,7 @@ function viewJournal() {
       const result = await ai.gradeJournal(text, mode);
       const id = uid();
       update(s => s.journal.unshift({ id, date: Date.now(), text, mode, result }));
-      st.logMistakes(result.corrections, 'journal');
+      st.logMistakes(result.corrections, 'journal', text);
       st.tick(2);
       sessionStorage.removeItem('draft');
       location.hash = `#/journal/${id}`;
@@ -507,6 +517,7 @@ function viewJournal() {
   };
   $('#askb').onclick = askIt;
   $('#q').onkeydown = e => { if (e.key === 'Enter') askIt(); };
+  if (autoSend && $('#txt').value.trim()) $('#send').click();
 }
 
 function viewJournalEntry(id) {
@@ -549,7 +560,7 @@ function viewJournalEntry(id) {
       const b = $('#recheck'); b.disabled = true; b.innerHTML = '<span class="spinner"></span>';
       try {
         const c = await ai.checkAnswer(`Say this in French: ${r.intent}`, a, [r.versions.natural, r.versions.correct]);
-        st.logMistakes(c.corrections || [], 'journal');
+        st.logMistakes(c.corrections || [], 'journal', a);
         const cls = { parfait: 'good', presque: 'mid', pas_encore: 'bad' }[c.verdict];
         $('#retryfb').innerHTML = `<div class="feedback ${cls}"><b>${c.verdict === 'parfait' ? 'Parfait !' : c.verdict === 'presque' ? 'Presque !' : 'Pas encore.'}</b> <span class="small">${Math.round(c.score)}/100</span>${c.verdict !== 'parfait' ? `<div class="small" style="margin-top:6px">Corrigé : ${esc(c.better)}</div>` : ''}<div class="small" style="margin-top:4px">${esc(c.why)}</div></div>`;
       } catch (e) { $('#retryfb').innerHTML = errorCard(e); }
@@ -876,6 +887,39 @@ async function genStoryFlow() {
   } catch (e) { render(`${topBar('Nouvelle histoire', '#/lessons')}${errorCard(e)}`, 'lessons'); }
 }
 
+// Free, on-device: tap a word to hear it, or select a phrase and tap the 🔊 pill. No API call.
+function wordAt(x, y) {
+  let node, off;
+  if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); if (!p) return ''; node = p.offsetNode; off = p.offset; }
+  else if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); if (!r) return ''; node = r.startContainer; off = r.startOffset; }
+  if (!node || node.nodeType !== 3) return '';
+  const t = node.textContent, isW = ch => /[\p{L}'’-]/u.test(ch);
+  let a = off, b = off;
+  while (a > 0 && isW(t[a - 1])) a--;
+  while (b < t.length && isW(t[b])) b++;
+  return t.slice(a, b).replace(/^['’-]+|['’-]+$/g, '');
+}
+function tapToHear(sel, onWord) {
+  $$(sel).forEach(p => p.addEventListener('click', e => {
+    if (String(getSelection()).trim()) return;
+    const w = wordAt(e.clientX, e.clientY);
+    if (w || e.target.closest('.gl')) onWord(w, e.target);
+  }));
+  let pill = $('#hearsel'); pill?.remove();
+  pill = document.createElement('button'); pill.id = 'hearsel'; pill.className = 'hear-pill hidden'; document.body.appendChild(pill);
+  const onSel = () => {
+    if (!document.body.contains(pill)) return document.removeEventListener('selectionchange', onSel);
+    const s = getSelection(), t = String(s).trim();
+    const inside = t && s.anchorNode && $$(sel).some(p => p.contains(s.anchorNode));
+    pill.classList.toggle('hidden', !inside);
+    if (inside) { pill.dataset.t = t; pill.textContent = `🔊 « ${t.length > 34 ? t.slice(0, 34) + '…' : t} »`; }
+  };
+  document.addEventListener('selectionchange', onSel);
+  pill.onpointerdown = e => e.preventDefault(); // keep the selection
+  pill.onclick = () => speak(pill.dataset.t, { rate: 0.9 });
+  addEventListener('hashchange', () => pill.remove(), { once: true });
+}
+
 function viewRead(id) {
   const r = [...(S().stories || []), ...READINGS].find(x => x.id === id);
   if (!r) return viewLessons();
@@ -894,7 +938,7 @@ function viewRead(id) {
     ${topBar(esc(r.title), '#/lessons#reads')}
     <p class="muted" style="margin:-8px 0 14px">${esc(r.sub)} · <span class="chip beurre">${esc(r.lvl)}</span></p>
     <div class="card">
-      <div class="row between" style="margin-bottom:4px"><span class="small muted">Touche un mot souligné pour la traduction.</span><button class="btn small soft" id="all">Tout lire ${I.play.replace('<svg', '<svg width="16" height="16"')}</button></div>
+      <div class="row between" style="margin-bottom:4px"><span class="small muted">Touche un mot pour l'entendre. Sélectionne une phrase pour l'écouter.</span><button class="btn small soft" id="all">Tout lire ${I.play.replace('<svg', '<svg width="16" height="16"')}</button></div>
       ${r.paras.map((p, i) => `<div class="para-wrap"><p class="para">${mark(r.gen ? esc(p.fr) : p.fr)}</p>
         <div class="row" style="gap:8px">${speakBtn(p.fr.replace(/<[^>]+>/g, ''))}<button class="btn ghost small" data-tr="${i}">Traduction</button></div>
         <div class="para-en hidden" id="tr${i}">${esc(p.en)}</div></div>`).join('')}
@@ -905,7 +949,12 @@ function viewRead(id) {
     </div>`, 'lessons');
   $$('[data-tr]').forEach(b => b.onclick = () => $('#tr' + b.dataset.tr).classList.toggle('hidden'));
   let pop;
-  $$('.gl').forEach(g => g.onclick = () => { pop?.remove(); pop = document.createElement('div'); pop.className = 'pop'; pop.textContent = `${g.textContent} = ${g.dataset.gl}`; document.body.appendChild(pop); setTimeout(() => pop?.remove(), 2600); });
+  tapToHear('.para', (word, el) => {
+    pop?.remove();
+    const g = el.closest('.gl');
+    if (g) { pop = document.createElement('div'); pop.className = 'pop'; pop.textContent = `${g.textContent} = ${g.dataset.gl}`; document.body.appendChild(pop); setTimeout(() => pop?.remove(), 2600); }
+    speak(g ? g.textContent : word, { rate: 0.85 });
+  });
   $('#all').onclick = () => speak(r.paras.map(p => p.fr.replace(/<[^>]+>/g, '')).join(' '));
   let answered = 0, right = 0;
   $$('.options').forEach(box => {
@@ -922,6 +971,24 @@ function viewRead(id) {
   });
 }
 
+// Fix cards: show the sentence the mistake came from, with the part to fix highlighted.
+const SRC_FR = { journal: 'ton brouillon', convo: 'une conversation', drill: 'un exercice', bilan: 'ton bilan' };
+function fixPrompt(c) {
+  const m = (S().mistakes || []).find(x => x.id === c.mistakeId);
+  const ctx = c.ctx || m?.context || '';
+  const where = m ? `${SRC_FR[m.source] || 'tes notes'}, ${new Date(m.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}` : '';
+  const tag = c.note && c.note !== 'autre' ? `<span class="chip rose">${esc(c.note)}</span>` : '';
+  const i = ctx ? ctx.toLowerCase().indexOf(c.orig.toLowerCase()) : -1;
+  const hasCtx = ctx && ctx.trim().toLowerCase() !== c.orig.trim().toLowerCase();
+  const sentence = !hasCtx ? '' : i >= 0
+    ? `${esc(ctx.slice(0, i))}<mark class="fixme">${esc(ctx.slice(i, i + c.orig.length))}</mark>${esc(ctx.slice(i + c.orig.length))}`
+    : `${esc(ctx)}`;
+  return `<div class="row between"><p style="margin:0" class="small muted">Tu avais écrit${where ? ` <span class="tiny">(${esc(where)})</span>` : ''} :</p>${tag}</div>
+    ${hasCtx ? `<div class="fix-ctx">« ${sentence} »</div>
+      <p class="small" style="margin:0 0 10px">${i >= 0 ? 'Corrige la partie surlignée' : `Corrige « <b>${esc(c.orig)}</b> »`}.</p>`
+    : `<div class="big-fr" style="font-size:24px;margin:8px 0 4px">« ${esc(c.orig)} »</div><p class="small" style="margin:0 0 10px">Corrige-le.</p>`}
+    ${c.en ? `<button class="btn ghost small" id="hint" style="margin:-6px 0 8px;padding-left:0">Indice ?</button>` : ''}`;
+}
 const stageChip = c => c.kind === 'fix' ? '<span class="stage fix">erreur</span>' : c.stage === 'prod' ? '<span class="stage prod">à dire</span>' : '<span class="stage recog">à reconnaître</span>';
 function viewPack(which) {
   const s = S();
@@ -937,7 +1004,7 @@ function viewPack(which) {
     <div class="card" style="padding:4px 16px">${list.map(v => `
       <div class="slang">
         <div class="head"><div class="fr">${esc(v.fr)}</div>${which === 'deck' ? stageChip(v) : regChip(v.reg)}${speakBtn(v.fr)}${which === 'deck' ? `<button class="icon-btn" data-rm="${v.id}" aria-label="Retirer">✕</button>` : `<button class="icon-btn ${st.hasCard(v.id) ? 'on' : ''}" data-add="${v.id}" aria-label="Ajouter">${st.hasCard(v.id) ? '✓' : '＋'}</button>`}</div>
-        ${v.kind === 'fix' ? `<div class="small"><s class="muted">${esc(v.orig)}</s></div>` : ''}<div>${esc(v.en)}</div>
+        ${v.kind === 'fix' ? `<div class="small"><s class="muted">${esc(v.orig)}</s>${v.ctx && v.ctx !== v.orig ? `<div class="tiny" style="text-transform:none;letter-spacing:0">« ${esc(v.ctx.slice(0, 90))}${v.ctx.length > 90 ? '…' : ''} »</div>` : ''}</div>` : ''}<div>${esc(v.en)}</div>
         ${v.ex ? `<div class="ex"><div class="fr">${esc(v.ex)}</div><div class="en">${esc(v.exEn)}</div></div>` : ''}
         ${v.note ? `<div class="note">${esc(v.note)}</div>` : ''}
       </div>`).join('') || '<div class="empty">—</div>'}</div>`, 'lessons');
@@ -1005,7 +1072,7 @@ function viewConvo(id) {
     turns.push({ who: 'me', text }); $('#msg').value = ''; busy = true; sugg = []; draw();
     try {
       const r = await ai.convoTurn(sc, turns);
-      if (r.correction?.needed) { turns[turns.length - 1].corr = r.correction; st.logMistakes([r.correction], 'convo'); }
+      if (r.correction?.needed) { turns[turns.length - 1].corr = r.correction; st.logMistakes([r.correction], 'convo', text); }
       turns.push({ who: 'them', text: r.reply, en: r.reply_en });
       sugg = r.suggestions || [];
       busy = false; draw(); speak(r.reply, { auto: true }); st.tick();
@@ -1041,7 +1108,7 @@ function viewConvo(id) {
     render(`${topBar('Débrief', '#/lessons#convos')}${loading('Pote analyse ta conversation…')}`, 'lessons');
     try {
       const d = await ai.convoDebrief(sc, turns);
-      st.logMistakes(d.work_on, 'convo');
+      st.logMistakes(d.work_on, 'convo', turns.filter(t => t.who === 'me').map(t => t.text).join('\n'));
       update(s => { s.convos.unshift({ id: uid(), date: Date.now(), scenario: sc.id, turns, debrief: d }); s.convos = s.convos.slice(0, 30); s.done[sc.id] = Date.now(); });
       st.tick(3);
       render(`
@@ -1190,21 +1257,37 @@ function progressCard(s) {
   const tagCount = (from, to) => { const m = {}; s.mistakes.filter(x => x.date >= from && x.date < to).forEach(x => { m[x.tag] = (m[x.tag] || 0) + 1; }); return m; };
   const recent = tagCount(now - 14 * D, now + 1), before = tagCount(now - 28 * D, now - 14 * D);
   const tags = [...new Set([...Object.keys(recent), ...Object.keys(before)])].map(t => [t, before[t] || 0, recent[t] || 0]).sort((a, b) => (b[1] + b[2]) - (a[1] + a[2])).slice(0, 5);
-  const m = new Date().toISOString().slice(0, 7), pm = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 15).toISOString().slice(0, 7);
-  const u = (s.usage || {})[m] || { cost: 0, calls: 0 }, up = (s.usage || {})[pm];
-  const usd = v => v < 0.01 && v > 0 ? '< 0,01 $' : v.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
   return `<div class="card"><b>Tes progrès</b>
     <div class="chart-title">Minutes par semaine</div>${barChart('chm', mins, 'min')}
     <div class="chart-title">Mots ajoutés au deck</div>${barChart('chw', words, 'mots')}
     ${tags.length ? `<div class="chart-title">Erreurs : 2 dernières semaines vs 2 d'avant</div>
       <table class="trend"><tr><th></th><th>avant</th><th>récent</th><th></th></tr>${tags.map(([t, a, b]) => `<tr><td>${esc(t)}</td><td>${a}</td><td><b>${b}</b></td><td>${b < a ? '↓ mieux' : b > a ? '↑' : '='}</td></tr>`).join('')}</table>` : ''}
   </div>
-  <div class="card"><div class="row between"><b>Coût API</b><span class="small muted">estimation</span></div>
+  ${costCard(s)}`;
+}
+// API spend, estimated from the tokens each call reports. Shown on Moi and in Réglages.
+const FEAT_FR = { discuter: '💬 Discuter', brouillon: '✍️ Brouillon', exercices: '🎯 Exercices', questions: '❓ Questions', bilan: '🧭 Bilan', kits: '🧳 Kits', lectures: '📖 Lectures', autre: 'Autre' };
+const usd = v => v < 0.01 && v > 0 ? '< 0,01 $' : v.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
+function costCard(s) {
+  const now = new Date(), m = st.today().slice(0, 7), pm = st.today(new Date(now.getFullYear(), now.getMonth() - 1, 15)).slice(0, 7);
+  const u = (s.usage || {})[m] || { cost: 0, calls: 0 }, up = (s.usage || {})[pm];
+  const day = s.usageDay || {}, td = day[st.today()] || 0;
+  const wk = [...Array(7)].reduce((a, _, i) => a + (day[st.today(new Date(Date.now() - i * 864e5))] || 0), 0);
+  const days = now.getDate(), proj = u.cost / days * new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const feats = Object.entries(u.feat || {}).sort((a, b) => b[1].cost - a[1].cost);
+  const chat = (u.feat || {}).discuter;
+  const tracked = Object.values(u.feat || {}).reduce((a, f) => a + f.cost, 0), older = u.cost - tracked;
+  return `<div class="card"><div class="row between"><b>Coût API</b><span class="small muted">estimation</span></div>
     <div class="grid2" style="margin-top:10px">
-      <div class="card flat tint-ciel" style="margin:0"><div class="tiny">Ce mois-ci</div><div class="big-fr">${usd(u.cost)}</div><div class="small muted">${u.calls} appels</div></div>
+      <div class="card flat tint-ciel" style="margin:0"><div class="tiny">Ce mois-ci</div><div class="big-fr">${usd(u.cost)}</div><div class="small muted">${u.calls} appels${days >= 3 && u.cost ? ` · ~${usd(proj)} fin du mois` : ''}</div></div>
       <div class="card flat" style="margin:0"><div class="tiny">Mois dernier</div><div class="big-fr">${up ? usd(up.cost) : '—'}</div><div class="small muted">${up ? up.calls + ' appels' : ''}</div></div>
+      <div class="card flat" style="margin:0"><div class="tiny">Aujourd'hui</div><div class="big-fr" style="font-size:20px">${usd(td)}</div></div>
+      <div class="card flat" style="margin:0"><div class="tiny">7 derniers jours</div><div class="big-fr" style="font-size:20px">${usd(wk)}</div></div>
     </div>
-    <p class="small muted" style="margin:10px 0 0" data-nogloss>Estimated from the tokens each call reports, at list price. Quick drills and chat replies use the cheaper Sonnet model; grading, check-ins and kits use Opus. Your exact bill is on platform.claude.com → Usage.</p>
+    ${feats.length ? `<div class="chart-title">Ce mois-ci, par activité</div>
+      <table class="trend cost">${feats.map(([k, f]) => `<tr><td>${FEAT_FR[k] || esc(k)}</td><td>${f.calls}×</td><td><b>${usd(f.cost)}</b></td><td class="muted">${usd(f.cost / f.calls)}/appel</td></tr>`).join('')}
+      ${older > 0.005 ? `<tr><td class="muted">Avant le suivi détaillé</td><td></td><td>${usd(older)}</td><td></td></tr>` : ''}</table>` : ''}
+    <p class="small muted" style="margin:10px 0 0" data-nogloss>${chat ? `A chat message costs about ${usd(chat.cost / chat.calls).replace(' $', '')} $ (${Math.round(1 / (chat.cost / chat.calls))} messages per dollar). ` : ''}Estimated from the tokens each call reports, at list price. Chat replies and quick drill checks use the cheaper Sonnet model; journal grading, check-ins and kits use Opus. Tap-to-hear and all voices are free (on-device). Your exact bill is on platform.claude.com → Usage.</p>
   </div>`;
 }
 function bindCharts() {
@@ -1288,6 +1371,7 @@ function viewSettings() {
       <div class="row" style="margin-top:10px;gap:8px"><button class="btn small" id="test">Tester</button><span id="testres" class="small"></span></div>
       <label class="field" style="margin:14px 0 0"><span>Ta clé expire le… (je te préviens 5 jours avant)</span><input type="date" id="kexp" value="${esc(s.keyExpires)}"></label>
     </div>
+    ${costCard(S())}
     <div class="card">
       <b>Voix</b>
       <label class="field" style="margin-top:10px"><span>Voix française</span><select id="voice"><option value="">Automatique (la meilleure)</option>${voices.map(v => `<option value="${esc(voiceKey(v))}" ${voiceKey(v) === selVoice ? 'selected' : ''}>${esc(voiceLabel(v))}</option>`).join('')}</select></label>
@@ -1435,7 +1519,7 @@ async function processQueue(loud = false) {
       try {
         const result = await ai.gradeJournal(j.text, j.mode || 'fix');
         update(s => { const k = s.journal.find(x => x.id === j.id); if (k) { k.result = result; delete k.pending; } });
-        st.logMistakes(result.corrections, 'journal'); done++;
+        st.logMistakes(result.corrections, 'journal', j.text); done++;
       } catch (e) { if (loud) toast(e.message); break; }
     }
     for (const b of S().bilans.filter(x => x.pending)) {
@@ -1458,7 +1542,7 @@ function route() {
     case '': case undefined: return viewHome();
     case 'session': return viewSession(+b || 5);
     case 'drill': return viewSession(2, b);
-    case 'journal': return b ? viewJournalEntry(b) : viewJournal();
+    case 'journal': return b === 'envoyer' ? viewJournal(true) : b ? viewJournalEntry(b) : viewJournal();
     case 'lessons': return viewLessons(anchor);
     case 'read': return viewRead(b);
     case 'pack': return viewPack(b);
@@ -1475,7 +1559,7 @@ function route() {
     default: return viewHome();
   }
 }
-st.migrateCards(byId);
+st.migrateCards(byId); st.backfillContext();
 st.onTick(() => notif.onPractice());
 notif.sync().catch(() => {});
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') notif.sync().catch(() => {}); });

@@ -8,16 +8,20 @@ const MODEL = 'claude-opus-5-5';      // grading, check-ins, debriefs, kits, sto
 const FAST = 'claude-sonnet-5-5';      // quick drill checks and chat turns: half the price
 // $ per million tokens (platform.claude.com pricing, Dec 2026). Used only for the cost estimate on Moi.
 const PRICE = { 'claude-opus-5-5': { in: 4, out: 20, cr: 0.2 }, 'claude-sonnet-5-5': { in: 2, out: 10, cr: 0.1 } };
-function logUsage(model, u) {
+function logUsage(model, u, feat = 'autre') {
   if (!u) return;
   const r = PRICE[Object.keys(PRICE).find(k => String(model).startsWith(k))] || PRICE[MODEL];
   const cost = ((u.input_tokens || 0) * r.in + (u.cache_creation_input_tokens || 0) * r.in * 1.25 + (u.cache_read_input_tokens || 0) * r.cr + (u.output_tokens || 0) * r.out) / 1e6;
-  const m = new Date().toISOString().slice(0, 7);
+  const m = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 7);
   update(s => {
     s.usage = s.usage || {};
     const x = s.usage[m] || { cost: 0, calls: 0, tokens: 0 };
     x.cost += cost; x.calls++; x.tokens += (u.input_tokens || 0) + (u.output_tokens || 0);
+    x.feat = x.feat || {}; const f = x.feat[feat] || { cost: 0, calls: 0 }; f.cost += cost; f.calls++; x.feat[feat] = f;
     s.usage[m] = x;
+    const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    s.usageDay = s.usageDay || {}; s.usageDay[d] = (s.usageDay[d] || 0) + cost;
+    for (const k of Object.keys(s.usageDay).sort().slice(0, -62)) delete s.usageDay[k];
   });
 }
 let client = null, clientKey = '';
@@ -65,7 +69,7 @@ ${st.name ? `- Name: ${st.name}.` : ''}${st.about ? `\n- About them (use for rel
 ${lastBilan ? `- Last weekly check-in: ${lastBilan.cefr}; focus areas: ${(lastBilan.focus || []).join('; ')}.` : ''}`;
 }
 
-async function ask({ system, messages, schema, effort = 'low', max_tokens = 8000, fast = false }) {
+async function ask({ system, messages, schema, effort = 'low', max_tokens = 8000, fast = false, feat }) {
   const c = await getClient();
   const body = {
     model: fast ? FAST : MODEL, max_tokens,
@@ -104,7 +108,7 @@ async function ask({ system, messages, schema, effort = 'low', max_tokens = 8000
     if (e instanceof Anthropic.APIError) throw new Error(`Erreur API (${e.status}): ${e.message}`);
     throw e;
   }
-  logUsage(res.model || body.model, res.usage);
+  logUsage(res.model || body.model, res.usage, feat);
   const f = S().flags || {};
   if (f.keyBad || f.credits || !f.keyOk) update(s => { s.flags = { ...(s.flags || {}), keyOk: Date.now() }; delete s.flags.keyBad; delete s.flags.credits; });
   if (res.stop_reason === 'refusal') throw new Error('Claude a refusé cette demande. Reformule ?');
@@ -133,7 +137,7 @@ const JOURNAL = obj({
 
 export async function gradeJournal(text, mode) {
   const think = mode === 'think';
-  return ask({
+  return ask({ feat: 'brouillon', 
     effort: 'medium',
     schema: JOURNAL,
     messages: [{ role: 'user', content: `Journal entry (may mix French, English and Spanish, may be broken):
@@ -153,7 +157,7 @@ Do this:
 const CHECK = obj({ verdict: { type: 'string', enum: ['parfait', 'presque', 'pas_encore'] }, score: num, better: str, natural: str, why: str, corrections: arr(correction) });
 
 export async function checkAnswer(prompt, answer, models = []) {
-  return ask({
+  return ask({ feat: 'exercices', 
     schema: CHECK, fast: true,
     messages: [{ role: 'user', content: `Mini-drill. The learner was asked: "${prompt}"
 ${models.length ? `Reference answers: ${models.join(' | ')}` : ''}
@@ -174,14 +178,14 @@ Stay in character in French. Keep replies short (1–3 sentences) and spoken, at
 For each turn return: reply (in character, French), reply_en (English translation), correction (about the learner's LAST message only: needed=false if it was fine or it was not an attempt at French; otherwise the single most useful fix), suggestions (2 short things the learner could say next, in simple French).`;
   const messages = turns.map(t => ({ role: t.who === 'me' ? 'user' : 'assistant', content: t.text }));
   if (!messages.length || messages[0].role !== 'user') messages.unshift({ role: 'user', content: '(The scene starts. Say your opening line.)' });
-  return ask({ system, schema: CONVO, messages, fast: true });
+  return ask({ feat: 'discuter', system, schema: CONVO, messages, fast: true });
 }
 
 const DEBRIEF = obj({ summary: str, went_well: arr(str), work_on: arr(correction), phrases: arr(obj({ fr: str, en: str, note: str })), score: num });
 
 export async function convoDebrief(sc, turns) {
   const log = turns.map(t => `${t.who === 'me' ? 'LEARNER' : 'CHARACTER'}: ${t.text}`).join('\n');
-  return ask({
+  return ask({ feat: 'discuter', 
     effort: 'medium', schema: DEBRIEF,
     messages: [{ role: 'user', content: `Debrief this role-play ("${sc.title}", goal: ${sc.goal}).\n\n${log}\n\nsummary: 2 sentences, chill friend tone, English. went_well: 2–3 specific things. work_on: the 3–5 most useful corrections from the learner's lines. phrases: 3–5 natural phrases from this scene they should steal. score 0–100 for how well they reached the goal.` }],
   });
@@ -196,7 +200,7 @@ const BILAN = obj({
 });
 
 export async function gradeBilan(payload) {
-  return ask({
+  return ask({ feat: 'bilan', 
     effort: 'medium', schema: BILAN,
     messages: [{ role: 'user', content: `Weekly check-in ("Le Bilan"). Objective parts already scored on the phone:
 - Listening: ${payload.listening.correct}/${payload.listening.total} (by difficulty: ${payload.listening.detail})
@@ -221,7 +225,7 @@ const STORY = obj({
 });
 
 export async function genStory(theme, lvl) {
-  return ask({
+  return ask({ feat: 'lectures', 
     effort: 'medium', schema: STORY, max_tokens: 12000,
     messages: [{ role: 'user', content: `Write a short, fun reading for the learner, set in present-day Paris${theme ? `, theme: ${theme}` : ''}. Level ${lvl || 'A2–B1'}. 3–5 short paragraphs of natural modern French with some dialogue, a bit of current slang, maybe a joke. Each paragraph with an English translation. gloss: 8–12 [french word as it appears in the text, English meaning] pairs. quiz: 3 multiple-choice comprehension questions in English with 3 options each and a = index of the correct one. sub: one-line English teaser. lvl: CEFR.` }],
   });
@@ -235,7 +239,7 @@ const KIT = obj({
   scenario: obj({ title: str, sub: str, role: str, goal: str, opener: str }),
 });
 export async function genKit(situation, when, lvl) {
-  return ask({
+  return ask({ feat: 'kits', 
     effort: 'medium', schema: KIT, max_tokens: 12000,
     messages: [{ role: 'user', content: `Build a "situation kit" so the learner is ready for this real upcoming moment: "${situation}"${when ? ` (when: ${when})` : ''}. Their level: ${lvl || 'A2'}. Modern spoken Paris French.
 title: short French title. intro: one chill English sentence about the vibe of this situation.
@@ -247,12 +251,12 @@ scenario: a role-play to rehearse it: title (French), sub (English, one line), r
 }
 
 export async function askPote(question) {
-  return ask({
+  return ask({ feat: 'questions', 
     effort: 'low', max_tokens: 4000, fast: true,
     messages: [{ role: 'user', content: `${question}\n\n(Answer as Pote: short and practical, examples in natural spoken French with English, register labels on any slang. Plain text, no markdown headers; you may use short lines.)` }],
   });
 }
 
 export async function testKey() {
-  return ask({ effort: 'low', max_tokens: 200, system: 'Reply with one short friendly sentence in French.', messages: [{ role: 'user', content: 'Dis bonjour.' }] });
+  return ask({ feat: 'autre', effort: 'low', max_tokens: 200, system: 'Reply with one short friendly sentence in French.', messages: [{ role: 'user', content: 'Dis bonjour.' }] });
 }

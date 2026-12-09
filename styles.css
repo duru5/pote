@@ -283,3 +283,12 @@ table.conj td, table.trend td { padding: 7px 4px; border-top: 1px solid var(--li
 .bars-v .lab { order: -1; text-align: center; font-size: 11px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
 .chart-cap { margin-top: 6px; text-transform: none; letter-spacing: 0; }
 .chat.static { padding-bottom: 12px; min-height: 0; }
+
+/* v1.6 */
+.quickw { padding: 12px 14px; margin-top: 14px; }
+.quickw textarea { min-height: 0; border: 0; background: var(--bg); border-radius: 12px; padding: 10px 12px; font-size: 16px; resize: none; }
+.fix-ctx { font-family: var(--serif, Georgia, serif); font-size: 19px; line-height: 1.45; margin: 8px 0 8px; }
+mark.fixme { background: color-mix(in srgb, var(--rose) 70%, transparent); color: inherit; border-radius: 4px; padding: 0 3px; text-decoration: underline wavy var(--framboise) 1px; text-underline-offset: 3px; }
+.para { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.hear-pill { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(88px + env(safe-area-inset-bottom)); z-index: 60; border: 0; border-radius: 999px; padding: 10px 16px; background: var(--ink); color: var(--card); font: inherit; font-size: 15px; box-shadow: 0 6px 20px rgba(0,0,0,.18); max-width: 88vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trend.cost td:first-child { text-align: left; }
