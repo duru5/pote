@@ -1424,7 +1424,21 @@ function viewSettings() {
     </div>
     <a class="btn block soft" href="#/guide" style="margin-bottom:14px">📘 Le guide de Pote</a>
     <p class="small muted" style="text-align:center">Pote · v${window.POTE_VERSION || ''}</p>
+    <div class="row" style="gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:10px"><button class="btn small soft" id="upd">Chercher une mise à jour</button></div>
+    <p id="updout" class="small muted" style="text-align:center;margin:0 0 14px"></p>
   `, null);
+  $('#upd').onclick = async () => {
+    const b = $('#upd'); b.disabled = true; b.innerHTML = '<span class="spinner"></span>';
+    try {
+      const found = await checkUpdate(true);
+      if (found) { $('#updout').textContent = 'Nouvelle version trouvée, rechargement…'; setTimeout(applyUpdate, 4000); return; }
+      const r = await fetch('index.html', { cache: 'no-store' }).then(r => r.text());
+      const live = (r.match(/POTE_VERSION = '([^']+)'/) || [])[1];
+      if (live && live !== window.POTE_VERSION) { $('#updout').textContent = `Version ${live} disponible, rechargement…`; setTimeout(hardRefresh, 800); return; }
+      $('#updout').textContent = live ? `À jour ✓ (v${live})` : 'Hors ligne ?';
+    } catch (e) { $('#updout').textContent = 'Hors ligne ? ' + e.message; }
+    b.disabled = false; b.textContent = 'Chercher une mise à jour';
+  };
   const set = (k, v) => update(x => { x.settings[k] = v; });
   $('#name').onchange = e => set('name', e.target.value.trim());
   $('#about').onchange = e => set('about', e.target.value.trim());
@@ -1586,6 +1600,49 @@ window.addEventListener('offline', refreshHome);
 route();
 setTimeout(() => processQueue(), 1500);
 
+// Updates. iOS keeps a home-screen app paused in memory for days, so it rarely reloads by itself:
+// check for a new version each time Pote comes back on screen, and switch to it once it's installed
+// (right away on the home screen; elsewhere a bar offers it, so a session in progress isn't lost).
+let updatePending = false;
+function applyUpdate() { location.reload(); }
+function updateBar() {
+  if (document.getElementById('updbar')) return;
+  const b = document.createElement('button'); b.id = 'updbar'; b.className = 'toast'; b.style.cursor = 'pointer';
+  b.textContent = 'Nouvelle version de Pote · Toucher pour recharger';
+  b.onclick = applyUpdate; document.body.appendChild(b);
+}
+const atHome = () => !location.hash.replace(/^#\/?/, '');
+async function checkUpdate(force) {
+  const reg = await navigator.serviceWorker?.getRegistration();
+  if (!reg) return false;
+  await reg.update();
+  const w = reg.installing || reg.waiting;
+  if (!w) return false;
+  if (force) { if (w.state === 'installed') w.postMessage('skip'); }
+  return true;
+}
+async function hardRefresh() {
+  // Last resort: drop cached files (never the app data in localStorage) and reload from the network.
+  const keys = await caches.keys();
+  await Promise.all(keys.filter(k => k !== 'pote-meta').map(k => caches.delete(k)));
+  const reg = await navigator.serviceWorker?.getRegistration();
+  if (reg) await reg.unregister();
+  location.reload();
+}
+window.poteUpdate = { checkUpdate, hardRefresh };
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('./sw.js').catch(e => console.warn('sw', e));
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || updatePending) return;
+    updatePending = true;
+    if (atHome() || document.hidden) applyUpdate(); else updateBar();
+  });
+  addEventListener('hashchange', () => { if (updatePending && atHome()) applyUpdate(); });
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
+    let last = Date.now();
+    const check = () => { if (Date.now() - last > 60e3) { last = Date.now(); reg.update().catch(() => {}); } };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    addEventListener('focus', check);
+    setInterval(() => { if (!document.hidden) check(); }, 30 * 60e3);
+  }).catch(e => console.warn('sw', e));
 }

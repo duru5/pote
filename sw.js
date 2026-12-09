@@ -1,11 +1,12 @@
 // Offline cache + push notifications. Bump VERSION on every deploy.
-const VERSION = 'pote-v1.7.1';
-const CORE = ['./', 'index.html', 'styles.css?v=13', 'manifest.webmanifest', 'js/app.js?v=13', 'js/content.js', 'js/store.js', 'js/ai.js', 'js/speech.js', 'js/config.js', 'js/guide.js', 'js/gloss.js', 'js/verbs.js', 'js/dialogues.js', 'js/ecoute.js', 'js/notif.js', 'js/daily.js',
+const VERSION = 'pote-v1.7.2';
+const CORE = ['./', 'index.html', 'styles.css?v=14', 'manifest.webmanifest', 'js/app.js?v=14', 'js/content.js', 'js/store.js', 'js/ai.js', 'js/speech.js', 'js/config.js', 'js/guide.js', 'js/gloss.js', 'js/verbs.js', 'js/dialogues.js', 'js/ecoute.js', 'js/notif.js', 'js/daily.js',
   'vendor/anthropic-sdk.mjs', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
+self.addEventListener('message', e => { if (e.data === 'skip') self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== 'pote-meta').map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
@@ -17,7 +18,8 @@ function networkFirst(req) {
     let settled = false;
     const done = r => { if (!settled && r) { settled = true; resolve(r); } };
     const fromCache = () => caches.match(req, { ignoreSearch: true }).then(r => r || (req.mode === 'navigate' ? caches.match('./') : undefined));
-    fetch(req).then(r => {
+    // no-cache: always revalidate with the server, so a fresh deploy isn't hidden by the browser's own 10-min cache.
+    fetch(req.mode === 'navigate' ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(req, { cache: 'no-cache' })).then(r => {
       if (r.ok) { const copy = r.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }
       done(r);
     }, () => fromCache().then(r => done(r || Response.error())));
