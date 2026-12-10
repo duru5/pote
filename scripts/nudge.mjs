@@ -12,7 +12,9 @@ import { SAY, SLANG, PHRASES } from '../js/content.js';
 import { wordOfHour, FIRST, LAST } from '../js/wordhour.js';
 
 const env = process.env;
-const FORCE = env.GITHUB_EVENT_NAME === 'workflow_dispatch';
+// The hourly timer (cron-job.org) starts the job through workflow_dispatch with source=timer; that's a
+// normal hourly run. A dispatch without it (the Run button on GitHub) is a manual test: sends right away.
+const FORCE = env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.TRIGGER_SOURCE !== 'timer';
 const DEFAULT_TZ = 'America/Los_Angeles';
 const WINDOW = [8, 21];            // never before 8h or after 21h local
 const PER_DAY = 2, MIN_GAP = 4;    // at most 2 reminders, at least 4 h apart
@@ -88,8 +90,9 @@ function keyNotice(date) {
   return { body, url: './#/settings', tag: 'pote-key' };
 }
 
-// Only the first run of each hour does anything (several are scheduled per hour in case GitHub drops some).
-const OFFSET = 3 * 60000;
+// Only the first run of each hour does anything: the timer fires at :01, GitHub's own schedule (:20)
+// is a backup that stays quiet when the timer already ran.
+const OFFSET = 0;
 const ghApi = path => fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}${path}`, { headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${env.GITHUB_TOKEN}` } });
 // When this run was scheduled (it may start minutes later).
 async function runCreated() {
@@ -100,7 +103,7 @@ async function earlierRunThisHour(slotMs) {
   if (!env.GITHUB_TOKEN || !env.GITHUB_REPOSITORY) return false;
   try {
     const since = new Date(slotMs + OFFSET).toISOString().slice(0, 19) + 'Z';
-    const r = await ghApi(`/actions/workflows/nudge.yml/runs?event=schedule&per_page=20&created=%3E%3D${since}`);
+    const r = await ghApi(`/actions/workflows/nudge.yml/runs?per_page=30&created=%3E%3D${since}`);
     if (!r.ok) { console.log('runs api', r.status); return false; }
     const mine = +env.GITHUB_RUN_ID;
     return (await r.json()).workflow_runs.some(x => x.id < mine && Math.floor((Date.parse(x.created_at) - OFFSET) / 36e5) * 36e5 === slotMs && !['failure', 'cancelled', 'startup_failure'].includes(x.conclusion));
@@ -112,8 +115,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (!env.VAPID_PUBLIC || !env.VAPID_PRIVATE || !env.PUSH_SUBSCRIPTION) { console.log('Push secrets not set yet; skipping.'); process.exit(0); }
   const status = await getStatus();
   const tz = status?.tz || DEFAULT_TZ;
-  // Scheduled every 10 min from :03 (GitHub drops many scheduled runs, so we ask often) and never early:
-  // a run belongs to the hour it was scheduled in.
+  // A run belongs to the hour it was created in (it may start a few minutes later).
   const slotMs = Math.floor((await runCreated() - OFFSET) / 36e5) * 36e5;
   const { date, hour } = localParts(tz, new Date(FORCE ? Date.now() : slotMs + OFFSET));
   if (!FORCE && await earlierRunThisHour(slotMs)) { console.log('An earlier run already handled this hour. Quiet.'); process.exit(0); }

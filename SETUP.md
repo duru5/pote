@@ -50,6 +50,19 @@ The phone needs a way to tell the reminder job what it knows. It uses a secret G
 You can see what it decided each hour in **Actions → Nudge** (the log shows today's reminder hours and why it stayed quiet). On vacation? Tick **Pause** in the same Réglages section.
 GitHub turns off scheduled workflows after 60 days without commits to the repo. If the nudges stop, re-enable the workflow in the Actions tab.
 
+### 4c. Hourly timer (makes the Mot de l'heure and reminders arrive on time)
+
+GitHub's own schedule skips many runs, so a free outside timer starts the job every hour.
+
+1. Token that can only start this repo's jobs: **[github.com/settings/personal-access-tokens/new](https://github.com/settings/personal-access-tokens/new)** → name `pote-timer`, expiration 1 year → **Repository access → Only select repositories → pote** → **Repository permissions → Actions → Read and write** → Generate. Copy it.
+2. **[cron-job.org](https://cron-job.org)** → free account → **Create cronjob**:
+   - URL: `https://api.github.com/repos/<you>/pote/actions/workflows/nudge.yml/dispatches`
+   - Schedule: every hour, at minute 1.
+   - **Advanced**: method **POST**; headers `Authorization: Bearer <the token>`, `Accept: application/vnd.github+json`, `Content-Type: application/json`; body `{"ref":"main","inputs":{"source":"timer"}}`.
+   - Save, then **Test run**: GitHub answers **204** and a run appears in **Actions → Nudge**.
+
+The token expires after a year: make a new one and paste it into the cronjob's header.
+
 No reminders set up? You can use an iOS Shortcut instead: **Shortcuts → Automation → Time of Day → Open URL** `https://duru5.github.io/pote/#/session/2`.
 
 ## Offline (planes, metro)

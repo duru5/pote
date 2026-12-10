@@ -1,12 +1,18 @@
 name: Nudge
-# Smart reminders. Runs several times an hour (first run per hour acts); scripts/nudge.mjs decides whether this is one of today's
+# Smart reminders. Started every hour by an outside timer (cron-job.org, see SETUP.md), with GitHub's
+# own schedule as a backup (GitHub skips many scheduled runs). The first run per hour acts; scripts/nudge.mjs decides whether this is one of today's
 # (at most 2) reminder hours, and stays quiet if you've already practised today. It also sends
 # the "Mot de l'heure" every hour from 7h to 22h (local time, from the app's status gist).
 # GitHub may start scheduled runs late or skip them; the script allows for that.
 on:
   schedule:
-    - cron: '3,13,23,33,43,53 * * * *'   # GitHub drops many scheduled runs; the first one each hour acts, the rest stay quiet
-  workflow_dispatch: {}
+    - cron: '20 * * * *'   # backup only
+  workflow_dispatch:
+    inputs:
+      source:
+        description: 'timer = hourly run from cron-job.org; leave empty to send a test notification now'
+        required: false
+        default: ''
 permissions:
   contents: read
   actions: read
@@ -26,3 +32,4 @@ jobs:
           KEY_EXPIRES: ${{ vars.KEY_EXPIRES }}
           POTE_GIST: ${{ vars.POTE_GIST }}
           GITHUB_TOKEN: ${{ github.token }}
+          TRIGGER_SOURCE: ${{ inputs.source }}
