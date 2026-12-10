@@ -88,13 +88,35 @@ function keyNotice(date) {
   return { body, url: './#/settings', tag: 'pote-key' };
 }
 
+// Only the first run of each hour does anything (several are scheduled per hour in case GitHub drops some).
+const OFFSET = 3 * 60000;
+const ghApi = path => fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}${path}`, { headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${env.GITHUB_TOKEN}` } });
+// When this run was scheduled (it may start minutes later).
+async function runCreated() {
+  try { if (env.GITHUB_TOKEN && env.GITHUB_RUN_ID) { const r = await ghApi(`/actions/runs/${env.GITHUB_RUN_ID}`); if (r.ok) return Date.parse((await r.json()).created_at); } } catch {}
+  return Date.now();
+}
+async function earlierRunThisHour(slotMs) {
+  if (!env.GITHUB_TOKEN || !env.GITHUB_REPOSITORY) return false;
+  try {
+    const since = new Date(slotMs + OFFSET).toISOString().slice(0, 19) + 'Z';
+    const r = await ghApi(`/actions/workflows/nudge.yml/runs?event=schedule&per_page=20&created=%3E%3D${since}`);
+    if (!r.ok) { console.log('runs api', r.status); return false; }
+    const mine = +env.GITHUB_RUN_ID;
+    return (await r.json()).workflow_runs.some(x => x.id < mine && Math.floor((Date.parse(x.created_at) - OFFSET) / 36e5) * 36e5 === slotMs && !['failure', 'cancelled', 'startup_failure'].includes(x.conclusion));
+  } catch (e) { console.log('runs api error', e.message); return false; }
+}
+
 // ---------- main
 if (import.meta.url === `file://${process.argv[1]}`) {
   if (!env.VAPID_PUBLIC || !env.VAPID_PRIVATE || !env.PUSH_SUBSCRIPTION) { console.log('Push secrets not set yet; skipping.'); process.exit(0); }
   const status = await getStatus();
   const tz = status?.tz || DEFAULT_TZ;
-  // Scheduled for :07 and often started late (never early): count the run toward the hour it was meant for.
-  const { date, hour } = localParts(tz, new Date(Date.now() - (FORCE ? 0 : 7 * 60000)));
+  // Scheduled every 10 min from :03 (GitHub drops many scheduled runs, so we ask often) and never early:
+  // a run belongs to the hour it was scheduled in.
+  const slotMs = Math.floor((await runCreated() - OFFSET) / 36e5) * 36e5;
+  const { date, hour } = localParts(tz, new Date(FORCE ? Date.now() : slotMs + OFFSET));
+  if (!FORCE && await earlierRunThisHour(slotMs)) { console.log('An earlier run already handled this hour. Quiet.'); process.exit(0); }
   const p = plan(status, date);
   const practicedToday = !!status?.practiced?.includes(date);
   const stale = status ? Math.round((Date.now() - status.updated) / 36e5) : null;
