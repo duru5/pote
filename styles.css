@@ -306,3 +306,13 @@ mark.fixme { background: color-mix(in srgb, var(--rose) 70%, transparent); color
 .wsheet { padding-right: 44px; }
 .ws-x { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--bg); color: var(--ink-soft, #667); font-size: 14px; cursor: pointer; }
 body.sheet-open main { padding-bottom: 200px; }
+/* v1.8: quiet mode, tournures, Les bases */
+.quiet-btn { font-size: 18px; }
+.quiet-btn.on { background: var(--beurre); border-color: #EAD9A5; }
+.story .tw.ph { border-bottom: 2px solid color-mix(in srgb, #8B6FC9 70%, transparent); }
+.story .tw.ph.added { background: var(--lavande); border-bottom-color: transparent; border-radius: 4px; }
+.ph-key { border-bottom: 2px solid color-mix(in srgb, #8B6FC9 70%, transparent); }
+.turn { padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.turn:first-of-type { border-top: 0; }
+.turn .fr { font-weight: 600; font-size: 16px; }
+.chip-x { border: 0; background: none; padding: 0 0 0 2px; font-size: 11px; color: inherit; opacity: .55; cursor: pointer; }

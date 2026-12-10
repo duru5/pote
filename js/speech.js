@@ -49,6 +49,8 @@ function pickVoice() {
 // It never plays when "Lecture automatique" is off or the app isn't on screen.
 export function speak(text, { rate, onend, auto = false } = {}) {
   if (!synth) return;
+  // Quiet mode: say nothing. A tap on a play button gets a hint about how to turn sound back on.
+  if (S().settings.quiet) { if (!auto) dispatchEvent(new Event('pote-quiet')); return; }
   if (auto && (S().settings.autoplay === false || document.visibilityState !== 'visible')) return;
   synth.cancel();
   const clean = text.replace(/<[^>]+>/g, '').replace(/[😂👀🍻]/gu, '');

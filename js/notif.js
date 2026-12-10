@@ -52,6 +52,7 @@ export function status() {
     v: 1, updated: Date.now(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
     practiced: days, today: today(), due: dueCards().length,
     recv: s.notif?.recv || {}, open: s.notif?.open || {}, paused: !!s.settings.notifPaused,
+    wordHour: s.settings.wordNotif !== false, slang: s.settings.slangLevel,
   };
 }
 

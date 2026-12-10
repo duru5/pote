@@ -5,8 +5,11 @@
 //   - the hours you respond to most (tapped it, or practised within 90 min), learned from the app's status gist
 //   - about 1 day in 4, the second slot explores a new hour, so it keeps learning
 // and it stays quiet on days you've already practised. Without POTE_GIST it falls back to 8h and 18h.
+// Separately, every hour from 7h to 22h it sends the "Mot de l'heure" (same word the app shows),
+// unless it's switched off in Réglages or reminders are paused.
 import * as webpush from 'web-push';
 import { SAY, SLANG, PHRASES } from '../js/content.js';
+import { wordOfHour, FIRST, LAST } from '../js/wordhour.js';
 
 const env = process.env;
 const FORCE = env.GITHUB_EVENT_NAME === 'workflow_dispatch';
@@ -90,21 +93,33 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (!env.VAPID_PUBLIC || !env.VAPID_PRIVATE || !env.PUSH_SUBSCRIPTION) { console.log('Push secrets not set yet; skipping.'); process.exit(0); }
   const status = await getStatus();
   const tz = status?.tz || DEFAULT_TZ;
-  // Scheduled runs fire at :07 but can start late; count the run toward the hour it was meant for.
-  const { date, hour } = localParts(tz, new Date(Date.now() - (FORCE ? 0 : 20 * 60000)));
+  // Scheduled for :07 and often started late (never early): count the run toward the hour it was meant for.
+  const { date, hour } = localParts(tz, new Date(Date.now() - (FORCE ? 0 : 7 * 60000)));
   const p = plan(status, date);
   const practicedToday = !!status?.practiced?.includes(date);
   const stale = status ? Math.round((Date.now() - status.updated) / 36e5) : null;
   console.log(JSON.stringify({ date, hour, tz, slots: p.slots, explore: p.explore, practicedToday, paused: !!status?.paused, statusAgeHours: stale, scores: p.scores }));
 
-  if (!FORCE) {
-    if (!p.slots.includes(hour)) { console.log('Not a reminder hour. Quiet.'); process.exit(0); }
-    if (status?.paused) { console.log('Paused from the app. Quiet.'); process.exit(0); }
-    const key = hour === p.slots[0] ? keyNotice(date) : null;
-    if (practicedToday && !key) { console.log('Already practised today. Quiet.'); process.exit(0); }
-  }
   webpush.setVapidDetails(env.VAPID_SUBJECT || 'mailto:pote-app@example.com', env.VAPID_PUBLIC, env.VAPID_PRIVATE);
+  const send = (n, ttl) => webpush.sendNotification(JSON.parse(env.PUSH_SUBSCRIPTION), JSON.stringify({ title: 'Pote', ...n }), { TTL: ttl });
+
+  // 1) Mot de l'heure. Expires before the next one so a late phone never shows a stale word.
+  if (FORCE || (hour >= FIRST && hour <= LAST && status?.wordHour !== false && !status?.paused)) {
+    const w = wordOfHour(date, hour, status?.slang);
+    await send({ title: `Mot de l'heure · ${w.slot.hour}h`, body: `${w.fr} : ${w.en}`, url: './#/', tag: 'pote-word', kind: 'word' }, 3000);
+    console.log('word:', w.fr);
+  } else console.log('No word this hour.');
+
+  // 2) Reminder, on today's reminder hours only.
+  let why = '';
+  if (!FORCE) {
+    const key = hour === p.slots[0] ? keyNotice(date) : null;
+    if (!p.slots.includes(hour)) why = 'Not a reminder hour.';
+    else if (status?.paused) why = 'Paused from the app.';
+    else if (practicedToday && !key) why = 'Already practised today.';
+  }
+  if (why) { console.log(why, 'No reminder.'); process.exit(0); }
   const n = (hour === p.slots[0] || FORCE ? keyNotice(date) : null) || { ...message(hour, status, hour === p.slots[p.slots.length - 1]), kind: 'nudge' };
-  await webpush.sendNotification(JSON.parse(env.PUSH_SUBSCRIPTION), JSON.stringify({ title: 'Pote', slot: hour, ...n }), { TTL: 3600 });
+  await send({ slot: hour, ...n }, 3600);
   console.log('sent:', n.body);
 }

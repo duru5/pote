@@ -1,6 +1,7 @@
 name: Nudge
 # Smart reminders. Runs every hour; scripts/nudge.mjs decides whether this is one of today's
-# (at most 2) reminder hours, and stays quiet if you've already practised today.
+# (at most 2) reminder hours, and stays quiet if you've already practised today. It also sends
+# the "Mot de l'heure" every hour from 7h to 22h (local time, from the app's status gist).
 # GitHub may start scheduled runs late; the script allows for that.
 on:
   schedule:

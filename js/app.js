@@ -11,6 +11,8 @@ import * as gloss from './gloss.js';
 import { DIALOGUES } from './dialogues.js';
 import { SOURCES, shortSearch } from './ecoute.js';
 import { VERBS, TENSES, PRON, PRON_EN, conj, variants } from './verbs.js';
+import { wordOfHour, localNow, FIRST as WH_FIRST, LAST as WH_LAST } from './wordhour.js';
+import * as bases from './bases.js';
 
 const app = document.getElementById('app');
 const tabs = document.getElementById('tabs');
@@ -68,7 +70,9 @@ function setTab(tab) {
   tabs.classList.toggle('hidden', !tab);
   $$('a', tabs).forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
 }
-const topBar = (title, back = '#/') => `<div class="top"><a class="back" href="${back}" aria-label="Retour">${I.back}</a><h2>${title}</h2></div>`;
+const quiet = () => !!S().settings.quiet;
+const quietBtn = () => `<button class="icon-btn quiet-btn${quiet() ? ' on' : ''}" data-quiet aria-label="${quiet() ? 'Mode silencieux activé' : 'Mode silencieux'}">${quiet() ? '🔇' : '🔊'}</button>`;
+const topBar = (title, back = '#/') => `<div class="top"><a class="back" href="${back}" aria-label="Retour">${I.back}</a><h2>${title}</h2>${quietBtn()}</div>`;
 const loading = msg => `<div class="card loading-card"><div class="spinner"></div><div>${esc(msg)}</div></div>`;
 const errorCard = e => e.message === 'NO_KEY'
   ? `<div class="card tint-beurre"><b>Branche Claude d'abord.</b><p class="small">Ajoute ta clé API dans <a href="#/settings">Réglages</a> pour les corrections et les conversations.</p></div>`
@@ -81,21 +85,39 @@ function ring(score, size = 64) {
 }
 
 // iOS only lets a page speak after a user gesture: unlock speech on the first touch.
-const unlockSpeech = () => { if (S().settings.autoplay !== false) try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {} document.removeEventListener('touchend', unlockSpeech); document.removeEventListener('click', unlockSpeech); };
+const unlockSpeech = () => { if (S().settings.autoplay !== false && !S().settings.quiet) try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {} document.removeEventListener('touchend', unlockSpeech); document.removeEventListener('click', unlockSpeech); };
 document.addEventListener('touchend', unlockSpeech); document.addEventListener('click', unlockSpeech);
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.type === 'nav' && e.data.hash) location.hash = e.data.hash; });
+
+// Quiet mode (🔇): Pote never speaks; listening drills are swapped for silent ones.
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-quiet]')) return;
+  e.preventDefault(); e.stopPropagation();
+  const on = !quiet();
+  update(x => { x.settings.quiet = on; });
+  if (on) stopSpeaking();
+  $$('.quiet-btn').forEach(b => { b.classList.toggle('on', on); b.textContent = on ? '🔇' : '🔊'; });
+  const q = $('#quiet'); if (q) q.checked = on;
+  toast(on ? '🔇 Mode silencieux : Pote ne parle plus' : '🔊 Le son est revenu');
+}, true);
+let quietToast = 0;
+addEventListener('pote-quiet', () => { if (Date.now() - quietToast > 4000) { quietToast = Date.now(); toast('🔇 Mode silencieux · touche 🔇 pour réactiver'); } });
 
 // global tap-to-speak
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-say]');
-  if (b) { e.preventDefault(); speak(b.dataset.say); }
+  if (b && b.dataset.say) { e.preventDefault(); speak(b.dataset.say); }
 });
 
 // ================= HOME
-function wordOfDay() {
-  const n = Math.floor(Date.now() / 86400000);
-  return SLANG[n % SLANG.length];
-}
+// Mot de l'heure: same word as the hourly notification (js/wordhour.js).
+function wordNow() { const { date, hour } = localNow(); return wordOfHour(date, hour, S().settings.slangLevel); }
+let homeSlot = '';
+const slotKey = () => { const w = wordNow(); return w.slot.date + w.slot.hour; };
+// Back on screen with the home page open and a new hour: show the new word.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !location.hash.replace(/^#\/?/, '') && homeSlot && homeSlot !== slotKey() && !$('#hw')?.matches(':focus')) viewHome();
+});
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 
@@ -103,12 +125,13 @@ function viewHome() {
   const s = S(), d = new Date(), h = d.getHours();
   const hello = h < 5 ? 'Bonne nuit' : h < 18 ? 'Salut' : 'Bonsoir';
   const name = s.settings.name ? `, <em class="fancy">${esc(s.settings.name)}</em>` : '';
-  const w = wordOfDay();
+  const w = wordNow(); homeSlot = slotKey();
+  const nextWord = h >= WH_LAST || h < WH_FIRST ? `prochain à ${WH_FIRST}h` : `prochain à ${h + 1}h`;
   const due = st.dueCards().length;
   const week = st.weekDays();
   const bilanDue = st.bilanDue();
   render(`
-    <div class="row between"><div class="tricolore"></div><a href="#/settings" class="icon-btn" aria-label="Réglages" style="margin-top:-14px">${I.gear}</a></div>
+    <div class="row between"><div class="tricolore"></div><div class="row" style="gap:8px;margin-top:-14px">${quietBtn()}<a href="#/settings" class="icon-btn" aria-label="Réglages">${I.gear}</a></div></div>
     <div class="row between"><div class="tiny">${JOURS[d.getDay()]} ${d.getDate()} ${MOIS[d.getMonth()]}</div><a class="chip ciel" href="#/me" style="text-decoration:none">Niveau ${esc(st.currentCefr() || '?')}</a></div>
     <h1 style="margin-top:4px">${hello}${name}.</h1>
     <p class="muted" style="margin:6px 0 0">T'as combien de temps ?</p>
@@ -125,12 +148,12 @@ function viewHome() {
     ${statusBanners().replaceAll('margin:14px 0 0', 'margin:0 0 14px')}
 
     <div class="card tint-peche">
-      <div class="row between"><span class="tiny">Mot du jour</span>${regChip(w.reg)}</div>
+      <div class="row between"><span class="tiny">Mot de l'heure · ${w.slot.hour}h <span style="text-transform:none;letter-spacing:0;font-weight:400" class="muted">· ${nextWord}</span></span>${regChip(w.reg)}</div>
       <div class="row" style="margin-top:8px"><div class="big-fr" style="flex:1">${esc(w.fr)}</div>${speakBtn(w.fr)}</div>
       <div class="big-en" style="margin-top:2px">${esc(w.en)}</div>
       <div class="ex"><div class="fr">${esc(w.ex)}</div><div class="en">${esc(w.exEn)}</div></div>
       ${w.note ? `<div class="small muted">${esc(w.note)}</div>` : ''}
-      <div style="margin-top:12px">${st.hasCard(w.id) ? '<span class="chip sage">✓ dans ton deck</span>' : `<button class="btn small soft" id="addwod">+ Ajouter à mon deck</button>`}</div>
+      <div style="margin-top:12px">${st.hasCard(w.id) ? '<span class="chip sage">✓ dans ton deck</span> <button class="linkish small" id="undowod">Annuler</button>' : `<button class="btn small soft" id="addwod">+ Ajouter à mon deck</button>`}</div>
     </div>
 
     <div class="grid2">
@@ -139,6 +162,7 @@ function viewHome() {
       <div class="tile" style="background:var(--beurre)" data-go="#/lessons#reads"><span class="ico">📖</span><div><h3>Lire</h3><p>Histoires & textos</p></div></div>
       <div class="tile" style="background:var(--bleu-soft)" data-go="#/bilan"><span class="ico">🧭</span><div><h3>Bilan ${bilanDue ? '<span class="chip framboise" style="vertical-align:middle">dispo</span>' : ''}</h3><p>Ton niveau, chaque semaine</p></div></div>
     </div>
+    <div class="card" id="basesrow" style="padding:4px 14px;margin-top:14px"></div>
 
     <div class="card" style="margin-top:14px">
       <div class="row between"><b>Cette semaine</b><span class="small muted">${due ? `${due} carte${due > 1 ? 's' : ''} à revoir` : 'Rien à revoir'}</span></div>
@@ -149,7 +173,12 @@ function viewHome() {
     ${ai.hasKey() ? '' : `<div class="card tint-sauge"><b>Branche ton pote</b><p class="small" style="margin:4px 0 10px">Les cartes, l'écoute et les lectures marchent déjà. Pour les corrections, le journal et les conversations, ajoute une clé API Claude.</p><a class="btn small" href="#/settings">Réglages</a></div>`}
   `, 'home');
   $$('[data-go]').forEach(b => b.onclick = () => location.hash = b.dataset.go);
-  const add = $('#addwod'); if (add) add.onclick = () => { st.addCard(w); toast('Ajouté à ton deck'); viewHome(); };
+  const { slot, ...card } = w;
+  const add = $('#addwod'); if (add) add.onclick = () => { st.addCard(card); toast('Ajouté à ton deck'); viewHome(); };
+  const undo = $('#undowod'); if (undo) undo.onclick = () => { st.removeCard(w.id); toast('Retiré'); viewHome(); };
+  const bs = bases.stats();
+  $('#basesrow').innerHTML = `<div class="list-row" data-go="#/bases"><div class="ico" style="background:var(--sauge)">🧱</div><div class="meta"><b>Les bases · niveau ${bs.lvl + 1}/${bases.TIERS.length}</b><span>${esc(bs.name)} · ${bs.known}/${bs.total} sus</span></div><span class="small muted">3 min</span></div>`;
+  $('#basesrow [data-go]').onclick = () => location.hash = '#/bases';
   const hw = $('#hw');
   hw.oninput = () => { sessionStorage.setItem('draft', hw.value); hw.rows = hw.value.length > 60 || hw.value.includes('\n') ? 5 : 2; };
   hw.oninput();
@@ -161,6 +190,7 @@ function viewHome() {
 
 // ================= SESSIONS (micro-drills)
 function buildSession(mins, only) {
+  if (only === 'bases') { const out = []; for (let k = 0; k < 3; k++) { const it = makeItem('bases', out); if (it) out.push(it); } return out; }
   if (only) return [makeItem(only)].filter(Boolean);
   const n = mins <= 2 ? 4 : mins <= 5 ? 8 : 14;
   // Reviews first: what's about to slip matters more than something new.
@@ -173,7 +203,7 @@ function buildSession(mins, only) {
     const it = makeItem(t, items); if (!it) return;
     items.push(it); if (it.type === 'new') nNew++;
   };
-  const plan = mins <= 2 ? ['new', 'say', 'verb'] : mins <= 5 ? ['new', 'verb', 'say', 'listen', 'grammar', 'new', 'speak', 'say'] : ['new', 'verb', 'say', 'listen', 'grammar', 'new', 'say', 'verb', 'listen', 'speak', 'new', 'grammar', 'say', 'listen'];
+  const plan = mins <= 2 ? ['new', 'say', Math.random() < 0.5 ? 'bases' : 'verb'] : mins <= 5 ? ['new', 'verb', 'bases', 'listen', 'grammar', 'new', 'speak', 'say'] : ['new', 'verb', 'say', 'bases', 'grammar', 'new', 'say', 'verb', 'listen', 'speak', 'new', 'grammar', 'bases', 'listen'];
   plan.forEach(add);
   for (let k = 0; items.length < n && k < 20; k++) add(pick(['listen', 'say', 'new']));
   const reviews = items.filter(i => i.type === 'card'), rest = shuffle(items.filter(i => i.type !== 'card'));
@@ -184,6 +214,11 @@ function makeItem(type, existing = []) {
   const used = new Set(existing.map(i => i.key));
   const s = S();
   const fresh = (arr, keyf) => arr.filter(x => !used.has(keyf(x)));
+  if (quiet() && (type === 'listen' || type === 'speak')) return makeItem(existing.some(i => i.type === 'bases') ? 'say' : 'bases', existing);
+  if (type === 'bases') {
+    const avoid = new Set(existing.filter(i => i.type === 'bases').flatMap(i => i.items.map(x => x.id)));
+    const its = bases.pickSet(4, avoid); return its.length ? { type, items: its, key: 'bs' + existing.length } : makeItem('say', existing);
+  }
   if (type === 'new') {
     const pool = fresh(ALL_VOCAB.filter(v => !st.hasCard(v.id) && !st.isBlocked(v.id) && v.reg <= s.settings.slangLevel), v => 'n' + v.id);
     const lvlFirst = pool.filter(v => PHRASES.includes(v));
@@ -209,7 +244,7 @@ function makeItem(type, existing = []) {
 
 const KIND = {
   card: ['Tu te souviens ?', 'ciel'], prod: ['À toi de le dire', 'peche'], new: ['Nouveau', 'beurre'], say: ['Comment on dit ?', 'lavande'], listen: ['Écoute', 'sage'],
-  fix: ['Corrige-toi', 'rose'], verb: ['Verb gym', 'beurre'], grammar: ['Grammaire de poche', 'ciel'], speak: ['Répète', 'sage'],
+  fix: ['Corrige-toi', 'rose'], verb: ['Verb gym', 'beurre'], grammar: ['Grammaire de poche', 'ciel'], speak: ['Répète', 'sage'], bases: ['Les bases', 'sage'],
 };
 
 function viewSession(mins, only) {
@@ -221,7 +256,7 @@ function viewSession(mins, only) {
     const it = items[i];
     const [label, tone] = it.type === 'card' ? (it.card.kind === 'fix' ? KIND.fix : it.card.stage === 'prod' ? KIND.prod : KIND.card) : KIND[it.type];
     render(`
-      <div class="top"><a class="back" href="#/" aria-label="Quitter">${I.back}</a><div class="progress"><i style="width:${(i / items.length) * 100}%"></i></div><span class="small muted">${i + 1}/${items.length}</span></div>
+      <div class="top"><a class="back" href="#/" aria-label="Quitter">${I.back}</a><div class="progress"><i style="width:${(i / items.length) * 100}%"></i></div><span class="small muted">${i + 1}/${items.length}</span>${quietBtn()}</div>
       <div class="card drill" id="drill"><div class="kind"><span class="chip ${tone}">${label}</span></div><div id="dbody" style="display:flex;flex-direction:column;flex:1"></div></div>`);
     DRILLS[it.type](it, $('#dbody'), next);
   };
@@ -244,6 +279,45 @@ function viewSession(mins, only) {
 }
 
 const DRILLS = {
+  bases(it, el, next) {
+    let k = 0, right = 0;
+    const step = () => {
+      const x = it.items[k], m = bases.mode(x), bs = bases.stats();
+      el.innerHTML = `<div class="row between"><span class="small muted">${esc(x.cat)}</span><span class="small muted">${k + 1}/${it.items.length}</span></div>
+        <p class="small muted" style="margin:10px 0 2px">Comment on dit :</p>
+        <div class="big-en" style="font-size:24px;font-weight:600;color:var(--ink)">${esc(x.en)}</div>
+        <div class="small muted" data-nogloss>🇪🇸 ${esc(x.es)}</div>
+        ${m === 'choice' ? `<div class="options" style="margin-top:14px">${bases.options(x).map(o => `<button class="opt" data-id="${o.id}">${esc(o.fr)}</button>`).join('')}</div>`
+          : `<input id="ans" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="En français…" style="margin-top:14px">`}
+        <div id="fb" style="min-height:22px;margin-top:10px"></div>
+        <div class="next-bar"><button class="btn block ${m === 'choice' ? 'hidden' : ''}" id="ok">Vérifier</button></div>
+        <p class="tiny" style="text-align:center;margin-top:8px;text-transform:none;letter-spacing:0">Les bases · niveau ${bs.lvl + 1} · ${bs.all}/${bs.of} sus</p>`;
+      let done = false;
+      const show = (ok, note = '') => {
+        done = true; if (ok) right++;
+        bases.record(x, ok);
+        const g = bases.gender(x);
+        $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'bad'}"><b>${ok ? '✓ ' : ''}${esc(x.fr)}</b>${g ? ` <span class="small muted">(${g})</span>` : ''} ${speakBtn(x.fr, 'tiny-btn')}${x.answers.length > 1 ? `<div class="small muted">aussi : ${esc(x.answers.slice(1).join(', '))}</div>` : ''}${note ? `<div class="small">${note}</div>` : ''}</div>`;
+        speak(x.fr);
+        const b = $('#ok', el); b.classList.remove('hidden'); b.textContent = k + 1 < it.items.length ? 'Suivant' : 'Fini';
+      };
+      const go = () => {
+        if (done) { k++; return k < it.items.length ? step() : next(right >= Math.ceil(it.items.length * 0.75)); }
+        const v = $('#ans', el)?.value || ''; if (!v.trim()) return $('#ans', el).focus();
+        const r = bases.check(x, v);
+        show(r.ok, r.ok ? (r.spelling ? `Attention à l'orthographe : <b>${esc(r.hit)}</b>` : '') : `Toi : ${esc(v)}`);
+      };
+      $('#ok', el).onclick = go;
+      const a = $('#ans', el); if (a) { a.focus(); a.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } }; }
+      $$('.opt', el).forEach(b => b.onclick = () => {
+        if (done) return;
+        const ok = b.dataset.id === x.id;
+        b.classList.add(ok ? 'right' : 'wrong'); if (!ok) $(`.opt[data-id="${x.id}"]`, el).classList.add('right');
+        show(ok, ok ? 'La prochaine fois, tu l\'écris toi-même.' : '');
+      });
+    };
+    step();
+  },
   card(it, el, next) {
     const c = it.card;
     const grades = `<div class="grades hidden" id="grades">${['Raté', 'Dur', 'Bien', 'Facile'].map((l, g) => `<button class="g${g}" data-g="${g}">${l}<small>${st.previewLabel(c, g)}</small></button>`).join('')}</div>`;
@@ -1392,6 +1466,7 @@ function viewSettings() {
       ${voices.length && !voices.some(v => voiceQuality(v) >= 2) ? `<p class="small muted" style="margin:6px 0 0" data-nogloss>No enhanced voice on this phone yet. For a much more human voice: iPhone Settings → Accessibility → Spoken Content → Voices → French → tap Thomas or Audrey and download the <b>Enhanced</b> or <b>Premium</b> version, then pick it here.</p>` : ''}
       <label class="field"><span>Vitesse : <b id="ratev">${s.rate}</b></span><input type="range" id="rate" min="0.6" max="1.2" step="0.05" value="${s.rate}"></label>
       <label class="field row between" style="margin-top:10px;align-items:center"><span>Lecture automatique</span><input type="checkbox" id="autoplay" ${s.autoplay === false ? '' : 'checked'} style="width:auto"></label>
+      <label class="field row between" style="margin-top:10px;align-items:center"><span>🔇 Mode silencieux <span class="small muted" data-nogloss>(no audio at all; also the 🔊 button at the top)</span></span><input type="checkbox" id="quiet" ${s.quiet ? 'checked' : ''} style="width:auto"></label>
       <p class="small muted" style="margin:-4px 0 10px" data-nogloss>Reads new cards and replies aloud by itself, only while the app is open on screen. Off = audio only when you tap ▶.</p>
       <button class="btn small soft" data-say="Salut ! Ça va ? On se capte ce soir pour boire un verre ?">▶ Tester la voix</button>
       <p class="small muted" style="margin:10px 0 0">Astuce iPhone : Réglages → Accessibilité → Contenu énoncé → Voix → Français. Télécharge une voix « Améliorée » (Thomas ou Audrey), c'est beaucoup plus naturel.</p>
@@ -1406,7 +1481,8 @@ function viewSettings() {
         <p class="small muted" style="margin:4px 0 8px" data-nogloss>Lets the reminder job skip days you've already practised and learn the hours you actually respond to. Needs a GitHub token that can only touch gists (setup in SETUP.md). The app keeps a tiny secret gist with practice days and hour stats, nothing you wrote.</p>
         <input type="password" id="ghtok" value="${esc(s.ghToken || '')}" placeholder="github_pat_…" autocomplete="off">
         <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn small soft" id="ghsync">Synchroniser</button>
-          <label class="small row" style="gap:6px;align-items:center"><input type="checkbox" id="npause" ${s.notifPaused ? 'checked' : ''} style="width:auto"> Pause (vacances)</label></div>
+          <label class="small row" style="gap:6px;align-items:center"><input type="checkbox" id="npause" ${s.notifPaused ? 'checked' : ''} style="width:auto"> Pause (vacances)</label>
+          <label class="small row" style="gap:6px;align-items:center"><input type="checkbox" id="wnotif" ${s.wordNotif === false ? '' : 'checked'} style="width:auto"> Mot de l'heure (7h–22h)</label></div>
         <div id="ghout" class="small" style="margin-top:8px">${S().gistId ? `Gist : <code>${esc(S().gistId)}</code>${S().lastSync ? ` · synchro ${new Date(S().lastSync).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` : ''}</div>
         ${notifStats()}
       </div>
@@ -1442,13 +1518,15 @@ function viewSettings() {
   const set = (k, v) => update(x => { x.settings[k] = v; });
   $('#name').onchange = e => set('name', e.target.value.trim());
   $('#about').onchange = e => set('about', e.target.value.trim());
-  $('#slang').onchange = e => set('slangLevel', +e.target.value);
+  $('#slang').onchange = e => { set('slangLevel', +e.target.value); notif.sync().catch(() => {}); };
   $('#glossm').onchange = e => { set('gloss', e.target.value); glossNow(true); };
   $('#key').onchange = e => { set('apiKey', e.target.value.replace(/\s+/g, '')); update(x => { delete x.flags.keyBad; delete x.flags.credits; delete x.flags.keyOk; }); };
   $('#kexp').onchange = e => set('keyExpires', e.target.value);
   $('#autoplay').onchange = e => set('autoplay', e.target.checked);
   $('#ghtok').onchange = e => set('ghToken', e.target.value.trim());
   $('#npause').onchange = e => { set('notifPaused', e.target.checked); notif.sync().catch(() => {}); };
+  $('#wnotif').onchange = e => { set('wordNotif', e.target.checked); notif.sync().catch(() => {}); };
+  $('#quiet').onchange = e => { set('quiet', e.target.checked); if (e.target.checked) stopSpeaking(); $$('.quiet-btn').forEach(b => { b.classList.toggle('on', e.target.checked); b.textContent = e.target.checked ? '🔇' : '🔊'; }); };
   $('#ghsync').onclick = async () => {
     set('ghToken', $('#ghtok').value.trim());
     const b = $('#ghsync'); b.disabled = true; b.innerHTML = '<span class="spinner"></span>';
@@ -1569,6 +1647,7 @@ function route() {
   switch (a) {
     case '': case undefined: return viewHome();
     case 'session': return viewSession(+b || 5);
+    case 'bases': return viewSession(3, 'bases');
     case 'drill': return viewSession(2, b);
     case 'journal': return b === 'envoyer' ? viewJournal(true) : b ? viewJournalEntry(b) : viewJournal();
     case 'lessons': return viewLessons(anchor);

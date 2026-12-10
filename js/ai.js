@@ -61,6 +61,7 @@ Teach real French as people speak it in 2026: dropped "ne", "on" for "nous", fil
 
 Learner profile:
 - Native English speaker who also speaks Spanish. Use Spanish as a bridge when it really helps (cognates, same structures, false friends), not every time.
+- When a French phrase is built in a way that sounds odd translated word for word (e.g. "direction le sud", "il y a deux jours", "ça fait longtemps"), don't just translate it: say how a native would say the same thing in English AND in Spanish ("headed south" / "rumbo al sur"), whichever is closer first, and name the French pattern in a few words so the learner can reuse it.
 - Comprehension is ahead of production: understands ~20% of everyday conversation; forming sentences is the hardest part; grammar knowledge is near zero.
 - Goal: hold casual conversations in modern Paris French. Learns in 2–10 minute bursts.
 ${st.name ? `- Name: ${st.name}.` : ''}${st.about ? `\n- About them (use for relevant examples): ${st.about}` : ''}
@@ -263,10 +264,12 @@ export async function testKey() {
 
 // ---------- Histoire du jour: one cheap call a day. Every word a learner might not know comes glossed,
 // so tapping words to add them costs nothing.
+const PHRASE = obj({ text: str, literal: str, en: str, es: str, how: str });
 const DAILY = obj({
   title: str, title_en: str,
   sentences: arr(obj({ fr: str, en: str })),
   words: arr(obj({ text: str, fr: str, en: str, reg: num, note: str })),
+  phrases: arr(PHRASE),
 });
 const DAILY_TOPICS = ['a small disaster at work', 'a weird neighbour', 'a first date that goes sideways', 'the métro at rush hour', 'a market on Sunday morning', 'a group chat drama', 'a bakery queue', 'a lost phone', 'a football match at the bar', 'a rainy weekend', 'a flatmate argument', 'a job interview', 'a wedding', 'the doctor', 'a delivery that never comes', 'a road trip', 'a birthday surprise', 'a gym fail', 'a cat that escapes', 'a terrible haircut', 'apartment hunting', 'a strike day', 'a summer heatwave', 'meeting an old friend', 'a cooking disaster', 'a concert', 'a train delay', 'a dinner with the in-laws', 'a dating app', 'a museum visit'];
 export async function genDaily({ lvl, date, reuse = [], avoid = [] }) {
@@ -277,12 +280,20 @@ export async function genDaily({ lvl, date, reuse = [], avoid = [] }) {
 - 6–9 short sentences, 80–130 words in total, modern spoken Paris French (dropped "ne", "on", a little slang, at most one dialogue line or two). Give it a small twist or punchline at the end.${reuse.length ? `\n- Naturally reuse a few of these words the learner is studying: ${reuse.join(', ')}.` : ''}${avoid.length ? `\n- Don't repeat these recent titles: ${avoid.join(' / ')}.` : ''}
 - title: short French title. title_en: its English.
 - sentences: each with its English translation.
-- words: a glossary of EVERY word or expression a ${lvl || 'A2'} learner might not know, at least 25 entries. text = exactly as it appears in the sentence (same spelling, case and apostrophes, so it can be found in the text). fr = dictionary form to learn (infinitive for verbs, "le/la" + noun, the whole idiom for expressions). Multi-word expressions are one entry (e.g. "en avoir marre", "du coup"). en = short English meaning in this context. reg: 1 courant, 2 familier, 3 argot. note: very short usage note or "".` }],
+- words: a glossary of EVERY word or expression a ${lvl || 'A2'} learner might not know, at least 25 entries. text = exactly as it appears in the sentence (same spelling, case and apostrophes, so it can be found in the text). fr = dictionary form to learn (infinitive for verbs, "le/la" + noun, the whole idiom for expressions). Multi-word expressions are one entry (e.g. "en avoir marre", "du coup"). en = short English meaning in this context. reg: 1 courant, 2 familier, 3 argot. note: very short usage note or "".
+- phrases: the 2–5 spots in the story that a learner would understand but could never produce, because the French is put together differently from English and Spanish (word-for-word it sounds unnatural). Example: "direction le sud" → literal "direction the south", en "headed south", es "rumbo al sur", how "French uses direction + place with no preposition, like a road sign: direction la plage, direction Paris". text = exactly as it appears in the story (same spelling, case, apostrophes). literal = word-for-word English. en / es = what a native speaker of each would actually say. how = one short line naming the French pattern so it can be reused. Skip phrases that translate naturally.` }],
   });
 }
-const GLOSS1 = obj({ fr: str, en: str, reg: num, note: str });
+// For stories written before phrases existed.
+const PHRASES_ONLY = obj({ phrases: arr(PHRASE) });
+export async function storyPhrases(sentences) {
+  return (await ask({ feat: 'histoire', fast: true, effort: 'low', schema: PHRASES_ONLY, max_tokens: 1500,
+    messages: [{ role: 'user', content: `Story: « ${sentences.map(x => x.fr).join(' ')} »\n\nphrases: the 2–5 spots in the story that a learner would understand but could never produce, because the French is put together differently from English and Spanish (word-for-word it sounds unnatural). Example: "direction le sud" → literal "direction the south", en "headed south", es "rumbo al sur", how "French uses direction + place with no preposition, like a road sign: direction la plage, direction Paris". text = exactly as it appears in the story (same spelling, case, apostrophes). literal = word-for-word English. en / es = what a native speaker of each would actually say. how = one short line naming the French pattern so it can be reused. Skip phrases that translate naturally.` }],
+  })).phrases;
+}
+const GLOSS1 = obj({ fr: str, en: str, reg: num, note: str, literal: str, es: str, how: str });
 export async function glossWord(text, sentence) {
   return ask({ feat: 'histoire', fast: true, effort: 'low', schema: GLOSS1, max_tokens: 400,
-    messages: [{ role: 'user', content: `In this sentence: « ${sentence} », what does « ${text} » mean? fr = dictionary form to learn (infinitive for verbs, le/la + noun, whole expression for idioms). en = short English meaning in this context. reg 1 courant, 2 familier, 3 argot. note = very short usage note or "".` }],
+    messages: [{ role: 'user', content: `In this sentence: « ${sentence} », what does « ${text} » mean? fr = dictionary form to learn (infinitive for verbs, le/la + noun, whole expression for idioms). en = short English meaning in this context, said the way a native English speaker would. es = the same in natural Spanish. reg 1 courant, 2 familier, 3 argot. note = very short usage note or "". If it's a phrase built differently from English/Spanish (sounds odd word for word), literal = word-for-word English and how = one short line naming the French pattern; otherwise literal = "" and how = "".` }],
   });
 }

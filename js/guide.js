@@ -34,7 +34,10 @@ export const GUIDE = `
     <li><b>Écoute</b>: listen and type. Accents and punctuation don't count. Use <i>Lentement</i> as much as you want.</li>
     <li><b>Grammaire de poche</b>: one idea in 60 seconds, then a quick question.</li>
     <li><b>Répète</b>: say it out loud and the phone checks what it heard. Mumbling counts as cheating. 😉</li>
+    <li><b>Les bases</b>: the ~170 everyday words you read fine but can't find when you speak (<i>dimanche, juillet, soixante-dix</i>). New words start as multiple choice, then you type them. Five levels; the next opens when most of yours is solid. Also on its own from the home screen.</li>
   </ul>
+  <p class="small"><b>🔇 Quiet mode:</b> the speaker button at the top of most screens. Pote stops talking, and listening drills are swapped for silent ones. Tap it again for sound.</p>
+  <p class="small"><b>Mot de l'heure:</b> a new word every hour from 7h to 22h, with a notification (turn it off in Réglages → Rappels intelligents).</p>
 </div>
 
 <div class="card tint-rose">

@@ -1,6 +1,6 @@
 // Offline cache + push notifications. Bump VERSION on every deploy.
-const VERSION = 'pote-v1.7.2';
-const CORE = ['./', 'index.html', 'styles.css?v=14', 'manifest.webmanifest', 'js/app.js?v=14', 'js/content.js', 'js/store.js', 'js/ai.js', 'js/speech.js', 'js/config.js', 'js/guide.js', 'js/gloss.js', 'js/verbs.js', 'js/dialogues.js', 'js/ecoute.js', 'js/notif.js', 'js/daily.js',
+const VERSION = 'pote-v1.8.0';
+const CORE = ['./', 'index.html', 'styles.css?v=15', 'manifest.webmanifest', 'js/app.js?v=15', 'js/content.js', 'js/store.js', 'js/ai.js', 'js/speech.js', 'js/config.js', 'js/guide.js', 'js/gloss.js', 'js/verbs.js', 'js/dialogues.js', 'js/ecoute.js', 'js/notif.js', 'js/daily.js', 'js/wordhour.js', 'js/bases.js',
   'vendor/anthropic-sdk.mjs', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -56,17 +56,18 @@ self.addEventListener('push', e => {
       const p = await meta('prompt').catch(() => null);
       if (p && p.en && Date.now() - p.ts < 4 * 864e5 && Math.random() < 0.5) { data.body = `Comment on dit « ${p.en} » ? Réponds en 1 min.`; data.url = './#/drill/card'; }
     }
-    await logEvent({ type: 'recv', slot: data.slot, ts: Date.now() }).catch(() => {});
+    // The hourly word isn't a reminder: keep it out of the "which hours do you respond to" stats.
+    if (data.kind !== 'word') await logEvent({ type: 'recv', slot: data.slot, ts: Date.now() }).catch(() => {});
     await self.registration.showNotification(data.title || 'Pote', {
       body: data.body || 'T\'as 2 minutes ?',
       icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
-      data: { url: data.url || './#/session/2', slot: data.slot }, tag: data.tag || 'pote-nudge',
+      data: { url: data.url || './#/session/2', slot: data.slot, kind: data.kind }, tag: data.tag || 'pote-nudge',
     });
   })());
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  logEvent({ type: 'open', slot: e.notification.data.slot, ts: Date.now() }).catch(() => {});
+  if (e.notification.data.kind !== 'word') logEvent({ type: 'open', slot: e.notification.data.slot, ts: Date.now() }).catch(() => {});
   const target = new URL(e.notification.data.url, self.registration.scope);
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     const c = list[0];
