@@ -284,6 +284,17 @@ export async function genDaily({ lvl, date, reuse = [], avoid = [] }) {
 - phrases: the 2–5 spots in the story that a learner would understand but could never produce, because the French is put together differently from English and Spanish (word-for-word it sounds unnatural). Example: "direction le sud" → literal "direction the south", en "headed south", es "rumbo al sur", how "French uses direction + place with no preposition, like a road sign: direction la plage, direction Paris". text = exactly as it appears in the story (same spelling, case, apostrophes). literal = word-for-word English. en / es = what a native speaker of each would actually say. how = one short line naming the French pattern so it can be reused. Skip phrases that translate naturally.` }],
   });
 }
+// "Corrige-toi" cards: a new everyday sentence where the corrected form fits, with a blank in its place.
+const USES = obj({ items: arr(obj({ id: str, before: str, after: str, en: str })) });
+export async function fixExamples(list) {
+  const lines = list.map(c => `- id ${c.id}: wrote « ${c.orig} », correct form « ${c.fr} »${c.en ? ` (${c.en.slice(0, 160)})` : ''}`).join('\n');
+  return (await ask({ feat: 'exercices', fast: true, effort: 'low', schema: USES, max_tokens: 4000,
+    messages: [{ role: 'user', content: `These are mistakes the learner made. For each one, write ONE new short everyday sentence (A2, modern spoken Paris French, 6–14 words) in which the correct form is exactly what's needed, so they can practise producing it from context instead of seeing their old fragment.
+Return before and after = the text around the correct form (the correct form itself is left out, so before + correct form + after is the whole sentence; either can be ""). en = natural English translation of the whole sentence, clear enough that only the correct form fits the blank. Keep each id.
+${lines}` }],
+  })).items;
+}
+
 // For stories written before phrases existed.
 const PHRASES_ONLY = obj({ phrases: arr(PHRASE) });
 export async function storyPhrases(sentences) {

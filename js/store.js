@@ -147,6 +147,7 @@ export function logMistakes(list, source, text = '') {
     }
     s.mistakes = s.mistakes.slice(0, 300);
   });
+  try { dispatchEvent(new Event('pote-mistakes')); } catch {}
 }
 // Fill in context for mistakes saved before v1.6, from the journal and saved conversations.
 export function backfillContext() {

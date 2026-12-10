@@ -316,3 +316,4 @@ body.sheet-open main { padding-bottom: 200px; }
 .turn:first-of-type { border-top: 0; }
 .turn .fr { font-weight: 600; font-size: 16px; }
 .chip-x { border: 0; background: none; padding: 0 0 0 2px; font-size: 11px; color: inherit; opacity: .55; cursor: pointer; }
+.fix-ctx .blank { display: inline-block; min-width: 3.5em; border-bottom: 2px solid var(--framboise); color: transparent; }

@@ -331,6 +331,34 @@ const DRILLS = {
       if (r.promoted) toast('↑ Niveau 2 : maintenant tu vas le dire toi-même');
       next(g >= 2);
     });
+    if (c.kind === 'fix' && !c.use && !c.useTried && ai.hasKey() && ai.online() && !it.waited) {
+      el.innerHTML = loading('Pote te prépare une phrase…');
+      it.waited = true;
+      return fillFixExamples(c).then(() => { it.card = S().cards[c.id] || c; if (document.body.contains(el)) DRILLS.card(it, el, next); });
+    }
+    if (c.kind === 'fix' && c.use) {
+      const u = c.use, full = `${u.before}${c.fr}${u.after}`.replace(/\s+/g, ' ').trim();
+      const m = (S().mistakes || []).find(x => x.id === c.mistakeId);
+      const where = m ? `${SRC_FR[m.source] || 'tes notes'}, ${new Date(m.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}` : '';
+      el.innerHTML = `
+        <div class="row between"><p class="small muted" style="margin:0">Complète la phrase :</p>${c.note && c.note !== 'autre' ? `<span class="chip rose">${esc(c.note)}</span>` : ''}</div>
+        <div class="fix-ctx">« ${esc(u.before)}<span class="blank">______</span>${esc(u.after)} »</div>
+        <div class="small" style="margin:-2px 0 10px">${esc(u.en)}</div>
+        <input id="ans" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Ce qui manque…">
+        <p class="tiny" style="margin:8px 0 0;text-transform:none;letter-spacing:0">Ton erreur${where ? ` (${esc(where)})` : ''} : <s>${esc(c.orig)}</s></p>
+        <div id="fb"></div>
+        <div class="next-bar" id="reveal"><button class="btn block">Vérifier</button></div>${grades}`;
+      const check = () => {
+        const a = $('#ans', el).value.trim();
+        const toFix = Math.max(similarity(c.fr, a), similarity(full, a)), toOrig = similarity(c.orig, a);
+        const ok = !!a && toFix >= 0.85 && toFix > toOrig;
+        $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'mid'}"><b>${ok ? 'Bien vu !' : 'La bonne version :'}</b><div class="row"><div class="natural" style="flex:1">${esc(u.before)}<b>${esc(c.fr)}</b>${esc(u.after)}</div>${speakBtn(full)}</div>${!ok && a ? `<div class="small muted">Toi : ${esc(a)}</div>` : ''}<div class="small">${esc(c.en)}</div></div>`;
+        $('#reveal', el).classList.add('hidden'); showGrades(ok ? 2 : 0); speak(full);
+      };
+      $('#reveal button', el).onclick = check;
+      $('#ans', el).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); check(); } };
+      return bind();
+    }
     if (c.kind === 'fix') {
       el.innerHTML = `
         ${fixPrompt(c)}
@@ -1075,7 +1103,7 @@ function fixPrompt(c) {
     ${hasCtx ? `<div class="fix-ctx">« ${sentence} »</div>
       <p class="small" style="margin:0 0 10px">${i >= 0 ? 'Corrige la partie surlignée' : `Corrige « <b>${esc(c.orig)}</b> »`}.</p>`
     : `<div class="big-fr" style="font-size:24px;margin:8px 0 4px">« ${esc(c.orig)} »</div><p class="small" style="margin:0 0 10px">Corrige-le.</p>`}
-    ${c.en ? `<button class="btn ghost small" id="hint" style="margin:-6px 0 8px;padding-left:0">Indice ?</button>` : ''}`;
+    ${c.en ? (hasCtx ? `<button class="btn ghost small" id="hint" style="margin:-6px 0 8px;padding-left:0">Indice ?</button>` : `<div class="small" style="margin:-4px 0 10px;color:var(--ink-soft)">💡 ${esc(c.en)}</div>`) : ''}`;
 }
 const stageChip = c => c.kind === 'fix' ? '<span class="stage fix">erreur</span>' : c.stage === 'prod' ? '<span class="stage prod">à dire</span>' : '<span class="stage recog">à reconnaître</span>';
 function viewPack(which) {
@@ -1668,6 +1696,25 @@ function route() {
   }
 }
 st.migrateCards(byId); st.backfillContext();
+// Fix cards get their fill-the-blank sentence in the background (one small batched call), so they work offline too.
+const needsUse = c => c.kind === 'fix' && !c.use && !c.useTried;
+let filling = null;
+function fillFixExamples(only) {
+  if (filling) return filling;
+  if (!ai.hasKey() || !ai.online()) return Promise.resolve();
+  const todo = (only ? [only] : []).concat(Object.values(S().cards).filter(needsUse).sort((a, b) => a.due - b.due)).filter((c, i, a) => a.findIndex(x => x.id === c.id) === i).slice(0, 25);
+  if (!todo.length) return Promise.resolve();
+  filling = ai.fixExamples(todo).then(items => update(s => {
+    for (const c of todo) {
+      const it = items.find(x => x.id === c.id), card = s.cards[c.id]; if (!card) continue;
+      if (it && it.en) card.use = { before: it.before, after: it.after, en: it.en }; else card.useTried = true;
+    }
+  })).catch(() => {}).finally(() => { filling = null; });
+  return filling;
+}
+let fillTimer = 0;
+addEventListener('pote-mistakes', () => { clearTimeout(fillTimer); fillTimer = setTimeout(() => fillFixExamples(), 2500); });
+setTimeout(() => fillFixExamples(), 2500);
 daily.ensure().then(e => { if (e && (location.hash || '#/') === '#/') viewHome(); }).catch(() => {});
 st.onTick(() => notif.onPractice());
 notif.sync().catch(() => {});
