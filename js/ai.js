@@ -164,7 +164,7 @@ export async function checkAnswer(prompt, answer, models = []) {
 ${models.length ? `Reference answers: ${models.join(' | ')}` : ''}
 Their answer: "${answer}"
 
-Grade it. verdict: parfait (natural and correct; small accent slips are fine), presque (understandable with errors or stiff), pas_encore (wrong meaning or mostly not French). score 0–100. better: their answer minimally corrected. natural: how a Parisian would say it. why: one or two short lines in English, chill tone. corrections: the specific fixes (may be empty).` }],
+Grade it. verdict: parfait (natural and correct; small accent slips are fine), presque (understandable with errors or stiff), pas_encore (wrong meaning or mostly not French). score 0–100. better: their answer minimally corrected. natural: how a Parisian would say it. why: one or two short lines in English, chill tone. corrections: only real errors in the learner's own words (each fix keeps their meaning; never "you should have said something else", never style preferences when their French was already correct, never accent-only slips). Empty if the answer was fine or wasn't a real attempt ("idk", English).` }],
   });
 }
 
@@ -284,14 +284,31 @@ export async function genDaily({ lvl, date, reuse = [], avoid = [] }) {
 - phrases: the 2–5 spots in the story that a learner would understand but could never produce, because the French is put together differently from English and Spanish (word-for-word it sounds unnatural). Example: "direction le sud" → literal "direction the south", en "headed south", es "rumbo al sur", how "French uses direction + place with no preposition, like a road sign: direction la plage, direction Paris". text = exactly as it appears in the story (same spelling, case, apostrophes). literal = word-for-word English. en / es = what a native speaker of each would actually say. how = one short line naming the French pattern so it can be reused. Skip phrases that translate naturally.` }],
   });
 }
-// "Corrige-toi" cards: a new everyday sentence where the corrected form fits, with a blank in its place.
-const USES = obj({ items: arr(obj({ id: str, before: str, after: str, en: str })) });
-export async function fixExamples(list) {
-  const lines = list.map(c => `- id ${c.id}: wrote « ${c.orig} », correct form « ${c.fr} »${c.en ? ` (${c.en.slice(0, 160)})` : ''}`).join('\n');
-  return (await ask({ feat: 'exercices', fast: true, effort: 'low', schema: USES, max_tokens: 4000,
-    messages: [{ role: 'user', content: `These are mistakes the learner made. For each one, write ONE new short everyday sentence (A2, modern spoken Paris French, 6–14 words) in which the correct form is exactly what's needed, so they can practise producing it from context instead of seeing their old fragment.
-Return before and after = the text around the correct form (the correct form itself is left out, so before + correct form + after is the whole sentence; either can be ""). en = natural English translation of the whole sentence, clear enough that only the correct form fits the blank. Keep each id.
-${lines}` }],
+// Deck review: every card the learner didn't pick from a curated list is checked once.
+// Junk goes (with a reason they can see and undo), weak cards get rewritten, and every
+// mistake card gets a fresh fill-the-blank sentence so it's practised in context.
+const REVIEW = obj({ items: arr(obj({ id: str, verdict: { type: 'string', enum: ['keep', 'fix', 'drop'] }, reason: str, ctx_ok: bool,
+  fr: str, en: str, ex: str, exEn: str, before: str, after: str, use_en: str })) });
+const cut = (x, n) => String(x || '').replace(/\s+/g, ' ').slice(0, n);
+export async function reviewCards(list, others = []) {
+  const line = c => c.kind === 'fix'
+    ? `- id ${c.id} · MISTAKE card (from ${c.src}): wrote « ${cut(c.orig, 120)} » → correction « ${cut(c.fr, 120)} »${c.en ? ` · why: ${cut(c.en, 200)}` : ''}${c.ctx ? ` · their sentence: « ${cut(c.ctx, 200)} »` : ''}`
+    : `- id ${c.id} · WORD card (from ${c.src}): « ${cut(c.fr, 120)} » = ${cut(c.en, 120)}${c.ex ? ` · example « ${cut(c.ex, 140)} » (${cut(c.exEn, 140)})` : ''}`;
+  const rest = others.length ? `\n\nOther cards already in the deck (for spotting duplicates only, don't return them): ${others.map(c => `« ${cut(c.fr, 60)} »`).join(', ')}` : '';
+  return (await ask({ feat: 'exercices', effort: 'low', schema: REVIEW, max_tokens: 16000,
+    messages: [{ role: 'user', content: `Review these flashcards from the learner's spaced-repetition deck. Every card should teach something real that they'll use when speaking or texting. Return one item per card, same id.
+
+verdict:
+- drop when the card is junk: the learner's original was already fine French and the "correction" is only another way to say it; the correction changes the meaning or answers a different question; only an accent or capital is missing (the app already accepts those); it's a name, a typo of a non-word with nothing to learn, or garbled; it repeats the lesson of another card (keep the clearest one, drop the others); a word card whose French is not a real reusable expression.
+- fix when the card is worth keeping but badly made: the correction should be the minimal fixed form of exactly what they wrote (no "a / b" alternatives, no parentheses); why should be one plain line in English; a word card's en must be what a native English speaker would say (e.g. "they're going to do", not "they · to do · future"); a word card's example must contain the French and match it.
+- keep when it's already good.
+reason: 2–8 words in English saying why (shown to the learner, e.g. "your version was already correct", "same lesson as c'est pas grave", "clearer translation").
+ctx_ok: for a mistake card, false if "their sentence" doesn't actually contain what they wrote; true otherwise (and for word cards).
+fr, en: the final French and English for the card (mistake card: fr = correction, en = the one-line why). ex, exEn: the final example and its English for a word card, "" for mistake cards. On keep, repeat the card's current values.
+before, after, use_en (mistake cards you keep or fix; "" otherwise): ONE new short everyday sentence (A2, modern spoken Paris French, 6–14 words) where the correction is exactly what's needed. before and after = the text around the correction (left out), so before + fr + after is the whole sentence. use_en = natural English for the whole sentence, clear enough that only the correction fits the blank.
+
+Cards:
+${list.map(line).join('\n')}${rest}` }],
   })).items;
 }
 

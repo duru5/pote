@@ -65,6 +65,7 @@ export function addCard(item, src = 'slang', { known = false } = {}) {
     s.cards[item.id] = { id: item.id, kind: 'vocab', fr: item.fr, en: item.en, ex: item.ex || '', exEn: item.exEn || '', note: item.note || '', reg: item.reg || 1, src,
       stage: known ? 'prod' : 'recog', due: Date.now() + (known ? 2 * DAY : 6 * HOUR), ivl: 0, ease: 2.4, reps: 0, lapses: 0, added: Date.now() };
   });
+  try { dispatchEvent(new Event('pote-cards')); } catch {}
   return true;
 }
 export function hasCard(id) { return !!state.cards[id]; }
@@ -122,7 +123,7 @@ export function deckStats() {
 // ---- Error profile. Every new mistake also becomes a 'fix' card, so it comes back until it's fixed.
 function mistakeCard(s, m) {
   const id = 'm' + m.id;
-  if (s.cards[id]) return;
+  if (s.cards[id] || m.noCard) return;
   s.cards[id] = { id, kind: 'fix', mistakeId: m.id, orig: m.original, ctx: m.context || '', fr: m.fixed, en: m.why || '', note: m.tag, reg: 1, src: m.source || 'mistake',
     stage: 'prod', due: Date.now() + 20 * HOUR, ivl: 0, ease: 2.2, reps: 0, lapses: 0, added: Date.now() };
 }
@@ -133,7 +134,7 @@ export function findContext(frag, text) {
   const f = norm(frag), sents = String(text).split(/(?<=[.!?…\n])\s+/).map(x => x.trim()).filter(Boolean);
   const hit = sents.find(x => norm(x).includes(f));
   if (hit) return hit.length > 260 ? hit.slice(0, 260) + '…' : hit;
-  return text.length <= 220 && norm(text).includes(f.split(' ')[0]) ? text.trim() : '';
+  return '';
 }
 export function logMistakes(list, source, text = '') {
   update(s => {
@@ -175,6 +176,58 @@ export function migrateCards(lookup) {
     }
     for (const m of s.mistakes.filter(x => x.fixedCount < 2).slice(0, 25)) mistakeCard(s, m);
     s.cardsVersion = 2;
+  });
+}
+// ---- Deck review results (see ai.reviewCards). Removed cards are kept in a log so they can come back.
+export function applyReview(cards, items) {
+  const log = { removed: [], changed: [] };
+  update(s => {
+    for (const c of cards) {
+      const card = s.cards[c.id]; if (!card) continue;
+      const it = items.find(x => x.id === c.id);
+      if (!it) { card.reviewTries = (card.reviewTries || 0) + 1; if (card.reviewTries >= 2) card.reviewed = true; continue; }
+      if (it.verdict === 'drop' && !card.keep) {
+        delete s.cards[c.id];
+        const m = card.kind === 'fix' && s.mistakes.find(x => x.id === card.mistakeId); if (m) m.noCard = true;
+        log.removed.push({ card, reason: it.reason });
+        continue;
+      }
+      if (it.verdict === 'fix') {
+        const prev = { fr: card.fr, en: card.en, ex: card.ex || '', exEn: card.exEn || '' };
+        if (it.fr) card.fr = it.fr; if (it.en) card.en = it.en;
+        if (card.kind !== 'fix' && it.ex) { card.ex = it.ex; card.exEn = it.exEn || ''; }
+        if (prev.fr !== card.fr || prev.en !== card.en || prev.ex !== (card.ex || '')) log.changed.push({ id: c.id, prev, reason: it.reason });
+      }
+      if (card.kind === 'fix') {
+        if (it.ctx_ok === false) card.ctx = '';
+        if (it.use_en && (it.before || it.after)) card.use = { before: it.before, after: it.after, en: it.use_en };
+      }
+      card.reviewed = true;
+    }
+    if (log.removed.length || log.changed.length) {
+      const prev = s.cleanup || { removed: [], changed: [] };
+      s.cleanup = { date: Date.now(), removed: [...log.removed, ...prev.removed].slice(0, 80), changed: [...log.changed, ...prev.changed].slice(0, 80) };
+    }
+  });
+  return log;
+}
+// Bring back a card the review removed; it won't be removed again.
+export function restoreCard(id) {
+  update(s => {
+    const k = (s.cleanup?.removed || []).findIndex(x => x.card.id === id); if (k < 0) return;
+    const { card } = s.cleanup.removed[k];
+    s.cards[id] = { ...card, keep: true, reviewed: true };
+    const m = card.kind === 'fix' && s.mistakes.find(x => x.id === card.mistakeId); if (m) delete m.noCard;
+    s.cleanup.removed.splice(k, 1);
+  });
+}
+// Put back what the review rewrote on one card.
+export function revertChange(id) {
+  update(s => {
+    const k = (s.cleanup?.changed || []).findIndex(x => x.id === id); if (k < 0) return;
+    const { prev } = s.cleanup.changed[k], card = s.cards[id];
+    if (card) Object.assign(card, prev, { keep: true });
+    s.cleanup.changed.splice(k, 1);
   });
 }
 export function topTags(n = 5) {

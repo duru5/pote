@@ -163,6 +163,7 @@ function viewHome() {
       <div class="tile" style="background:var(--bleu-soft)" data-go="#/bilan"><span class="ico">🧭</span><div><h3>Bilan ${bilanDue ? '<span class="chip framboise" style="vertical-align:middle">dispo</span>' : ''}</h3><p>Ton niveau, chaque semaine</p></div></div>
     </div>
     <div class="card" id="basesrow" style="padding:4px 14px;margin-top:14px"></div>
+    ${cleanupNote()}
 
     <div class="card" style="margin-top:14px">
       <div class="row between"><b>Cette semaine</b><span class="small muted">${due ? `${due} carte${due > 1 ? 's' : ''} à revoir` : 'Rien à revoir'}</span></div>
@@ -189,6 +190,33 @@ function viewHome() {
 }
 
 // ================= SESSIONS (micro-drills)
+const cardReady = c => c.kind !== 'fix' || !!c.use || (ai.hasKey() && ai.online());
+function cleanupNote() {
+  const c = S().cleanup; if (!c || (S().cleanupSeen || 0) >= c.date) return '';
+  return `<div class="card tint-sauge" data-go="#/menage" style="margin-top:14px"><b>🧹 J'ai fait le ménage dans ton deck</b><p class="small" style="margin:4px 0 0">${c.removed.length} carte${c.removed.length > 1 ? 's' : ''} inutile${c.removed.length > 1 ? 's' : ''} retirée${c.removed.length > 1 ? 's' : ''}, ${c.changed.length} réécrite${c.changed.length > 1 ? 's' : ''}. Tes erreurs reviennent maintenant avec une phrase à compléter. <u>Voir</u></p></div>`;
+}
+function viewMenage() {
+  update(s => { s.cleanupSeen = Date.now(); });
+  const c = S().cleanup || { removed: [], changed: [] };
+  const left = Object.values(S().cards).filter(needsReview).length;
+  render(`
+    ${topBar('Ménage du deck', '#/pack/deck')}
+    <p class="muted" style="margin:-6px 0 14px">Pote relit chaque carte que tu n'as pas choisie dans une liste : il retire celles qui n'apprennent rien, réécrit celles qui sont mal faites, et donne à chaque erreur une phrase à compléter. Tu peux tout remettre.</p>
+    ${left ? `<div class="card flat tint-ciel small">${left} carte${left > 1 ? 's' : ''} pas encore relue${left > 1 ? 's' : ''}${ai.hasKey() && ai.online() ? ' : Pote s’en occupe.' : ' (il faut être en ligne).'}</div>` : ''}
+    <div class="card" style="padding:4px 16px"><h2 style="margin:12px 0 4px">Retirées (${c.removed.length})</h2>
+      ${c.removed.map(({ card: v, reason }) => `<div class="slang"><div class="head"><div class="fr" style="flex:1">${v.kind === 'fix' ? `<s class="muted">${esc(v.orig)}</s> → ` : ''}${esc(v.fr)}</div><button class="btn small soft" data-back="${esc(v.id)}">Remettre</button></div><div class="small muted">${esc(reason)}</div></div>`).join('') || '<div class="empty">—</div>'}
+    </div>
+    <div class="card" style="padding:4px 16px"><h2 style="margin:12px 0 4px">Réécrites (${c.changed.length})</h2>
+      ${c.changed.map(x => { const v = S().cards[x.id]; if (!v) return ''; return `<div class="slang"><div class="head"><div class="fr" style="flex:1">${esc(v.fr)}</div><button class="btn small soft" data-undo="${esc(x.id)}">Annuler</button></div><div>${esc(v.en)}</div><div class="small muted">Avant : ${esc(x.prev.fr)}${x.prev.en !== v.en ? ` · ${esc(x.prev.en)}` : ''}</div><div class="small muted">${esc(x.reason)}</div></div>`; }).join('') || '<div class="empty">—</div>'}
+    </div>
+    <button class="btn soft block" id="again">Tout relire à nouveau</button>`, 'lessons');
+  $$('[data-back]').forEach(b => b.onclick = () => { st.restoreCard(b.dataset.back); toast('Remise dans ton deck'); viewMenage(); });
+  $$('[data-undo]').forEach(b => b.onclick = () => { st.revertChange(b.dataset.undo); toast('Remise comme avant'); viewMenage(); });
+  $('#again').onclick = () => {
+    update(s => { for (const v of Object.values(s.cards)) if (!v.keep) { delete v.reviewed; delete v.reviewTries; } });
+    toast('Pote relit tout ton deck'); reviewDeck().then(() => viewMenage());
+  };
+}
 function buildSession(mins, only) {
   if (only === 'bases') { const out = []; for (let k = 0; k < 3; k++) { const it = makeItem('bases', out); if (it) out.push(it); } return out; }
   if (only) return [makeItem(only)].filter(Boolean);
@@ -196,7 +224,7 @@ function buildSession(mins, only) {
   // Reviews first: what's about to slip matters more than something new.
   const maxRev = mins <= 2 ? n - 1 : Math.round(n * (mins <= 5 ? 0.6 : 0.5));
   const maxNew = mins <= 2 ? 1 : mins <= 5 ? 2 : 3;
-  const items = st.dueCards().slice(0, maxRev).map(c => ({ type: 'card', card: c, key: 'c' + c.id }));
+  const items = st.dueCards().filter(cardReady).slice(0, maxRev).map(c => ({ type: 'card', card: c, key: 'c' + c.id }));
   let nNew = 0;
   const add = t => {
     if (items.length >= n || (t === 'new' && nNew >= maxNew)) return;
@@ -235,10 +263,10 @@ function makeItem(type, existing = []) {
   }
   if (type === 'card') {
     // From a notification with nothing due yet: practise the card coming up soonest.
-    const c = st.dueCards().find(c => !used.has('c' + c.id)) || (existing.length ? null : Object.values(s.cards).sort((a, b) => a.due - b.due)[0]);
+    const c = st.dueCards().find(c => cardReady(c) && !used.has('c' + c.id)) || (existing.length ? null : Object.values(s.cards).sort((a, b) => a.due - b.due)[0]);
     return c && { type, card: c, key: 'c' + c.id };
   }
-  if (type === 'fix') { const c = Object.values(s.cards).filter(c => c.kind === 'fix').sort((a, b) => a.due - b.due)[0]; return c ? { type: 'card', card: c, key: 'c' + c.id } : makeItem('say', existing); }
+  if (type === 'fix') { const c = Object.values(s.cards).filter(c => c.kind === 'fix' && cardReady(c)).sort((a, b) => a.due - b.due)[0]; return c ? { type: 'card', card: c, key: 'c' + c.id } : makeItem('say', existing); }
   return null;
 }
 
@@ -331,10 +359,19 @@ const DRILLS = {
       if (r.promoted) toast('↑ Niveau 2 : maintenant tu vas le dire toi-même');
       next(g >= 2);
     });
-    if (c.kind === 'fix' && !c.use && !c.useTried && ai.hasKey() && ai.online() && !it.waited) {
+    if (needsReview(c) && c.kind === 'fix' && ai.hasKey() && ai.online() && !it.waited) {
       el.innerHTML = loading('Pote te prépare une phrase…');
       it.waited = true;
-      return fillFixExamples(c).then(() => { it.card = S().cards[c.id] || c; if (document.body.contains(el)) DRILLS.card(it, el, next); });
+      return reviewDeck(c).then(() => {
+        if (!document.body.contains(el)) return;
+        const now = S().cards[c.id];
+        if (!now) {
+          const r = (S().cleanup?.removed || []).find(x => x.card.id === c.id);
+          el.innerHTML = `<p class="small muted" style="margin:0">Carte retirée de ton deck</p><div class="fix-ctx" style="font-size:20px"><s>${esc(c.orig || c.fr)}</s></div><p class="small">${esc(r?.reason || 'Pas utile')}. Rien à travailler ici.</p><div class="next-bar"><button class="btn block" id="go">Suivant</button></div>`;
+          $('#go', el).onclick = () => next(true); return;
+        }
+        it.card = now; DRILLS.card(it, el, next);
+      });
     }
     if (c.kind === 'fix' && c.use) {
       const u = c.use, full = `${u.before}${c.fr}${u.after}`.replace(/\s+/g, ' ').trim();
@@ -1116,6 +1153,7 @@ function viewPack(which) {
   render(`
     ${topBar(title, '#/lessons')}
     <p class="muted" style="margin:-6px 0 14px">${esc(intro)}</p>
+    ${which === 'deck' ? `<a class="btn small soft" href="#/menage" style="margin-bottom:12px">🧹 Ménage du deck</a>` : ''}
     ${which !== 'deck' ? `<button class="btn small soft" id="addall" style="margin-bottom:12px">＋ Tout ajouter à mon deck</button>` : ''}
     <div class="card" style="padding:4px 16px">${list.map(v => `
       <div class="slang">
@@ -1682,6 +1720,7 @@ function route() {
     case 'read': return viewRead(b);
     case 'histoire': return daily.view(b, { render, topBar, toast, I, errorCard, loading });
     case 'pack': return viewPack(b);
+    case 'menage': return viewMenage();
     case 'grammar': return viewGrammar(b);
     case 'convo': return viewConvo(b);
     case 'verbs': return viewVerbs(b);
@@ -1696,25 +1735,30 @@ function route() {
   }
 }
 st.migrateCards(byId); st.backfillContext();
-// Fix cards get their fill-the-blank sentence in the background (one small batched call), so they work offline too.
-const needsUse = c => c.kind === 'fix' && !c.use && !c.useTried;
-let filling = null;
-function fillFixExamples(only) {
-  if (filling) return filling;
+// Every card that didn't come from a curated list gets checked once by Pote (in the background,
+// in batches): junk is removed, weak cards rewritten, and mistake cards get a fill-the-blank sentence.
+const CURATED = new Set(['slang', 'kit']);
+const needsReview = c => !c.reviewed && !CURATED.has(c.src);
+let reviewing = null;
+function reviewDeck(only) {
+  if (reviewing) return reviewing;
   if (!ai.hasKey() || !ai.online()) return Promise.resolve();
-  const todo = (only ? [only] : []).concat(Object.values(S().cards).filter(needsUse).sort((a, b) => a.due - b.due)).filter((c, i, a) => a.findIndex(x => x.id === c.id) === i).slice(0, 25);
+  const all = Object.values(S().cards);
+  const todo = (only ? [only] : []).concat(all.filter(needsReview).sort((a, b) => a.due - b.due))
+    .filter((c, i, a) => needsReview(c) && a.findIndex(x => x.id === c.id) === i).slice(0, 40);
   if (!todo.length) return Promise.resolve();
-  filling = ai.fixExamples(todo).then(items => update(s => {
-    for (const c of todo) {
-      const it = items.find(x => x.id === c.id), card = s.cards[c.id]; if (!card) continue;
-      if (it && it.en) card.use = { before: it.before, after: it.after, en: it.en }; else card.useTried = true;
-    }
-  })).catch(() => {}).finally(() => { filling = null; });
-  return filling;
+  const ids = new Set(todo.map(c => c.id)), others = all.filter(c => !ids.has(c.id));
+  reviewing = ai.reviewCards(todo, others).then(items => {
+    const log = st.applyReview(todo, items);
+    if ((log.removed.length || log.changed.length) && (location.hash || '#/') === '#/') viewHome();
+    if (Object.values(S().cards).some(needsReview)) setTimeout(() => reviewDeck(), 1500);
+  }).catch(() => {}).finally(() => { reviewing = null; });
+  return reviewing;
 }
-let fillTimer = 0;
-addEventListener('pote-mistakes', () => { clearTimeout(fillTimer); fillTimer = setTimeout(() => fillFixExamples(), 2500); });
-setTimeout(() => fillFixExamples(), 2500);
+let reviewTimer = 0;
+addEventListener('pote-mistakes', () => { clearTimeout(reviewTimer); reviewTimer = setTimeout(() => reviewDeck(), 2500); });
+addEventListener('pote-cards', () => { clearTimeout(reviewTimer); reviewTimer = setTimeout(() => reviewDeck(), 2500); });
+setTimeout(() => reviewDeck(), 2500);
 daily.ensure().then(e => { if (e && (location.hash || '#/') === '#/') viewHome(); }).catch(() => {});
 st.onTick(() => notif.onPractice());
 notif.sync().catch(() => {});
