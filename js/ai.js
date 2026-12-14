@@ -288,7 +288,8 @@ export async function genDaily({ lvl, date, reuse = [], avoid = [] }) {
 // Junk goes (with a reason they can see and undo), weak cards get rewritten, and every
 // mistake card gets a fresh fill-the-blank sentence so it's practised in context.
 const REVIEW = obj({ items: arr(obj({ id: str, verdict: { type: 'string', enum: ['keep', 'fix', 'drop'] }, reason: str, ctx_ok: bool,
-  fr: str, en: str, ex: str, exEn: str, before: str, after: str, use_en: str })) });
+  fr: str, en: str, ex: str, exEn: str,
+  meant: str, rule: str, ex1_fr: str, ex1_en: str, ex2_fr: str, ex2_en: str, gap_before: str, gap_after: str, gap_en: str, wrong1: str, wrong2: str, say_en: str, say_fr: str })) });
 const cut = (x, n) => String(x || '').replace(/\s+/g, ' ').slice(0, n);
 export async function reviewCards(list, others = []) {
   const line = c => c.kind === 'fix'
@@ -305,7 +306,13 @@ verdict:
 reason: 2–8 words in English saying why (shown to the learner, e.g. "your version was already correct", "same lesson as c'est pas grave", "clearer translation").
 ctx_ok: for a mistake card, false if "their sentence" doesn't actually contain what they wrote; true otherwise (and for word cards).
 fr, en: the final French and English for the card (mistake card: fr = correction, en = the one-line why). ex, exEn: the final example and its English for a word card, "" for mistake cards. On keep, repeat the card's current values.
-before, after, use_en (mistake cards you keep or fix; "" otherwise): ONE new short everyday sentence (A2, modern spoken Paris French, 6–14 words) where the correction is exactly what's needed. before and after = the text around the correction (left out), so before + fr + after is the whole sentence. use_en = natural English for the whole sentence, clear enough that only the correction fits the blank.
+Mistake cards you keep or fix become a tiny lesson for a learner with almost no grammar (all "" for word cards and drops). Never ask them to "fix" their fragment; teach the thing, then let them use it:
+- meant: what they were trying to say, in plain English (e.g. "it was").
+- rule: one short English line that makes it click, contrasting with what they wrote when useful (e.g. "c'était = it was (c' + était). « cette » means this, « a » means has: same sound, different words.").
+- ex1_fr/ex1_en, ex2_fr/ex2_en: two short everyday sentences (modern spoken Paris French) using fr, with natural English.
+- gap_before, gap_after, gap_en: a NEW short sentence (6–14 words) where fr is exactly what's needed; gap_before + fr + gap_after is the whole sentence; gap_en is its natural English.
+- wrong1, wrong2: two wrong options for that gap. wrong1 = their own mistake if it fits the gap grammatically as a confusion (e.g. "Cette a"), else a typical learner confusion; wrong2 = another plausible confusion. Neither may also be correct.
+- say_en, say_fr: a different short sentence they'd really say (6–12 words) needing fr; say_en is what they'll be asked to say, say_fr the natural French with fr in it.
 
 Cards:
 ${list.map(line).join('\n')}${rest}` }],

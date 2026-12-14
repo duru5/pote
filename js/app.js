@@ -190,10 +190,10 @@ function viewHome() {
 }
 
 // ================= SESSIONS (micro-drills)
-const cardReady = c => c.kind !== 'fix' || !!c.use || (ai.hasKey() && ai.online());
+const cardReady = c => c.kind !== 'fix' || !!c.lesson || !!c.en || (ai.hasKey() && ai.online());
 function cleanupNote() {
   const c = S().cleanup; if (!c || (S().cleanupSeen || 0) >= c.date) return '';
-  return `<div class="card tint-sauge" data-go="#/menage" style="margin-top:14px"><b>🧹 J'ai fait le ménage dans ton deck</b><p class="small" style="margin:4px 0 0">${c.removed.length} carte${c.removed.length > 1 ? 's' : ''} inutile${c.removed.length > 1 ? 's' : ''} retirée${c.removed.length > 1 ? 's' : ''}, ${c.changed.length} réécrite${c.changed.length > 1 ? 's' : ''}. Tes erreurs reviennent maintenant avec une phrase à compléter. <u>Voir</u></p></div>`;
+  return `<div class="card tint-sauge" data-go="#/menage" style="margin-top:14px"><b>🧹 J'ai fait le ménage dans ton deck</b><p class="small" style="margin:4px 0 0">${c.removed.length} carte${c.removed.length > 1 ? 's' : ''} inutile${c.removed.length > 1 ? 's' : ''} retirée${c.removed.length > 1 ? 's' : ''}, ${c.changed.length} réécrite${c.changed.length > 1 ? 's' : ''}. Chaque erreur est devenue une mini-leçon. <u>Voir</u></p></div>`;
 }
 function viewMenage() {
   update(s => { s.cleanupSeen = Date.now(); });
@@ -201,7 +201,8 @@ function viewMenage() {
   const left = Object.values(S().cards).filter(needsReview).length;
   render(`
     ${topBar('Ménage du deck', '#/pack/deck')}
-    <p class="muted" style="margin:-6px 0 14px">Pote relit chaque carte que tu n'as pas choisie dans une liste : il retire celles qui n'apprennent rien, réécrit celles qui sont mal faites, et donne à chaque erreur une phrase à compléter. Tu peux tout remettre.</p>
+    <p class="muted" style="margin:-6px 0 14px">Pote relit chaque carte que tu n'as pas choisie dans une liste : il retire celles qui n'apprennent rien, réécrit celles qui sont mal faites, et transforme chaque erreur en mini-leçon. Tu peux tout remettre.</p>
+    ${S().flags?.reviewErr ? `<div class="card flat tint-rose small">Pote n’a pas pu relire tes cartes : ${esc(S().flags.reviewErr.msg)}</div>` : ''}
     ${left ? `<div class="card flat tint-ciel small">${left} carte${left > 1 ? 's' : ''} pas encore relue${left > 1 ? 's' : ''}${ai.hasKey() && ai.online() ? ' : Pote s’en occupe.' : ' (il faut être en ligne).'}</div>` : ''}
     <div class="card" style="padding:4px 16px"><h2 style="margin:12px 0 4px">Retirées (${c.removed.length})</h2>
       ${c.removed.map(({ card: v, reason }) => `<div class="slang"><div class="head"><div class="fr" style="flex:1">${v.kind === 'fix' ? `<s class="muted">${esc(v.orig)}</s> → ` : ''}${esc(v.fr)}</div><button class="btn small soft" data-back="${esc(v.id)}">Remettre</button></div><div class="small muted">${esc(reason)}</div></div>`).join('') || '<div class="empty">—</div>'}
@@ -272,7 +273,7 @@ function makeItem(type, existing = []) {
 
 const KIND = {
   card: ['Tu te souviens ?', 'ciel'], prod: ['À toi de le dire', 'peche'], new: ['Nouveau', 'beurre'], say: ['Comment on dit ?', 'lavande'], listen: ['Écoute', 'sage'],
-  fix: ['Corrige-toi', 'rose'], verb: ['Verb gym', 'beurre'], grammar: ['Grammaire de poche', 'ciel'], speak: ['Répète', 'sage'], bases: ['Les bases', 'sage'],
+  fix: ['Leçon perso', 'rose'], verb: ['Verb gym', 'beurre'], grammar: ['Grammaire de poche', 'ciel'], speak: ['Répète', 'sage'], bases: ['Les bases', 'sage'],
 };
 
 function viewSession(mins, only) {
@@ -360,9 +361,10 @@ const DRILLS = {
       next(g >= 2);
     });
     if (needsReview(c) && c.kind === 'fix' && ai.hasKey() && ai.online() && !it.waited) {
-      el.innerHTML = loading('Pote te prépare une phrase…');
+      el.innerHTML = loading('Pote te prépare la leçon…');
       it.waited = true;
-      return reviewDeck(c).then(() => {
+      const wait = reviewing ? reviewing.then(() => needsReview(S().cards[c.id] || {}) ? reviewDeck(S().cards[c.id]) : null) : reviewDeck(c);
+      return Promise.race([wait, new Promise(z => setTimeout(z, 15000))]).then(() => {
         if (!document.body.contains(el)) return;
         const now = S().cards[c.id];
         if (!now) {
@@ -373,45 +375,7 @@ const DRILLS = {
         it.card = now; DRILLS.card(it, el, next);
       });
     }
-    if (c.kind === 'fix' && c.use) {
-      const u = c.use, full = `${u.before}${c.fr}${u.after}`.replace(/\s+/g, ' ').trim();
-      const m = (S().mistakes || []).find(x => x.id === c.mistakeId);
-      const where = m ? `${SRC_FR[m.source] || 'tes notes'}, ${new Date(m.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}` : '';
-      el.innerHTML = `
-        <div class="row between"><p class="small muted" style="margin:0">Complète la phrase :</p>${c.note && c.note !== 'autre' ? `<span class="chip rose">${esc(c.note)}</span>` : ''}</div>
-        <div class="fix-ctx">« ${esc(u.before)}<span class="blank">______</span>${esc(u.after)} »</div>
-        <div class="small" style="margin:-2px 0 10px">${esc(u.en)}</div>
-        <input id="ans" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Ce qui manque…">
-        <p class="tiny" style="margin:8px 0 0;text-transform:none;letter-spacing:0">Ton erreur${where ? ` (${esc(where)})` : ''} : <s>${esc(c.orig)}</s></p>
-        <div id="fb"></div>
-        <div class="next-bar" id="reveal"><button class="btn block">Vérifier</button></div>${grades}`;
-      const check = () => {
-        const a = $('#ans', el).value.trim();
-        const toFix = Math.max(similarity(c.fr, a), similarity(full, a)), toOrig = similarity(c.orig, a);
-        const ok = !!a && toFix >= 0.85 && toFix > toOrig;
-        $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'mid'}"><b>${ok ? 'Bien vu !' : 'La bonne version :'}</b><div class="row"><div class="natural" style="flex:1">${esc(u.before)}<b>${esc(c.fr)}</b>${esc(u.after)}</div>${speakBtn(full)}</div>${!ok && a ? `<div class="small muted">Toi : ${esc(a)}</div>` : ''}<div class="small">${esc(c.en)}</div></div>`;
-        $('#reveal', el).classList.add('hidden'); showGrades(ok ? 2 : 0); speak(full);
-      };
-      $('#reveal button', el).onclick = check;
-      $('#ans', el).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); check(); } };
-      return bind();
-    }
-    if (c.kind === 'fix') {
-      el.innerHTML = `
-        ${fixPrompt(c)}
-        <textarea id="ans" style="min-height:80px" autocapitalize="off" spellcheck="false">${esc(c.orig)}</textarea>
-        <div id="fb"></div>
-        <div class="next-bar" id="reveal"><button class="btn block">Vérifier</button></div>${grades}`;
-      $('#reveal button', el).onclick = () => {
-        const a = $('#ans', el).value.trim();
-        const toFix = similarity(c.fr, a), toOrig = similarity(c.orig, a);
-        const ok = toFix >= 0.85 && toFix > toOrig;
-        $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'mid'}"><b>${ok ? 'Bien vu !' : 'La bonne version :'}</b><div class="row"><div class="natural" style="flex:1">${esc(c.fr)}</div>${speakBtn(c.fr)}</div><div class="small">${esc(c.en)}</div></div>`;
-        $('#reveal', el).classList.add('hidden'); $('#hint', el)?.remove(); showGrades(ok ? 2 : 0); speak(c.fr);
-      };
-      if ($('#hint', el)) $('#hint', el).onclick = e => { e.target.outerHTML = `<div class="small" style="margin:-4px 0 10px;color:var(--ink-soft)">💡 ${esc(c.en)}</div>`; };
-      return bind();
-    }
+    if (c.kind === 'fix') return fixLesson(c, el, next, grades, showGrades, bind);
     if (c.stage === 'prod') {
       el.innerHTML = `
         <div class="row between">${regChip(c.reg)}</div>
@@ -1126,21 +1090,76 @@ function viewRead(id) {
 
 // Fix cards: show the sentence the mistake came from, with the part to fix highlighted.
 const SRC_FR = { journal: 'ton brouillon', convo: 'une conversation', drill: 'un exercice', bilan: 'ton bilan' };
-function fixPrompt(c) {
+// A mistake card is a tiny lesson, never "fix your fragment":
+//  first time (or after a miss): learn it (meaning, rule, examples), then pick it in a new sentence;
+//  after that: say it yourself from an English sentence.
+const fold = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+function mistakeWhere(c) {
   const m = (S().mistakes || []).find(x => x.id === c.mistakeId);
-  const ctx = c.ctx || m?.context || '';
   const where = m ? `${SRC_FR[m.source] || 'tes notes'}, ${new Date(m.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}` : '';
+  return `<p class="tiny" style="margin:12px 0 0;text-transform:none;letter-spacing:0">D'où ça vient : tu avais écrit <s>${esc(c.orig)}</s>${where ? ` (${esc(where)})` : ''}</p>`;
+}
+function fixLesson(c, el, next, grades, showGrades, bind) {
+  const L = c.lesson;
   const tag = c.note && c.note !== 'autre' ? `<span class="chip rose">${esc(c.note)}</span>` : '';
-  const i = ctx ? ctx.toLowerCase().indexOf(c.orig.toLowerCase()) : -1;
-  const hasCtx = ctx && ctx.trim().toLowerCase() !== c.orig.trim().toLowerCase();
-  const sentence = !hasCtx ? '' : i >= 0
-    ? `${esc(ctx.slice(0, i))}<mark class="fixme">${esc(ctx.slice(i, i + c.orig.length))}</mark>${esc(ctx.slice(i + c.orig.length))}`
-    : `${esc(ctx)}`;
-  return `<div class="row between"><p style="margin:0" class="small muted">Tu avais écrit${where ? ` <span class="tiny">(${esc(where)})</span>` : ''} :</p>${tag}</div>
-    ${hasCtx ? `<div class="fix-ctx">« ${sentence} »</div>
-      <p class="small" style="margin:0 0 10px">${i >= 0 ? 'Corrige la partie surlignée' : `Corrige « <b>${esc(c.orig)}</b> »`}.</p>`
-    : `<div class="big-fr" style="font-size:24px;margin:8px 0 4px">« ${esc(c.orig)} »</div><p class="small" style="margin:0 0 10px">Corrige-le.</p>`}
-    ${c.en ? (hasCtx ? `<button class="btn ghost small" id="hint" style="margin:-6px 0 8px;padding-left:0">Indice ?</button>` : `<div class="small" style="margin:-4px 0 10px;color:var(--ink-soft)">💡 ${esc(c.en)}</div>`) : ''}`;
+  const teach = () => `
+    <div class="row between"><p class="small muted" style="margin:0">${L ? `Pour dire <b style="color:var(--ink)">« ${esc(L.meant)} »</b>` : 'La bonne façon de dire'} :</p>${tag}</div>
+    <div class="row" style="margin:6px 0 2px"><div class="big-fr" style="flex:1">${esc(c.fr)}</div>${speakBtn(c.fr)}</div>
+    <p class="small" style="margin:4px 0 8px">${esc(L ? L.rule : c.en)}</p>
+    ${L ? L.ex.map(([fr, en]) => `<div class="ex"><div class="fr">${esc(fr)} ${speakBtn(fr, 'tiny-btn')}</div><div class="en">${esc(en)}</div></div>`).join('') : ''}`;
+  // Nothing generated yet (offline): just teach it. Still useful, never a riddle.
+  if (!L) {
+    el.innerHTML = `${teach()}${mistakeWhere(c)}<div class="next-bar"><button class="btn block" id="go">Compris</button></div>`;
+    $('#go', el).onclick = () => { st.review(c.id, 1); next(true); };
+    return;
+  }
+  const learn = !c.reps;
+  if (learn) {
+    const g = L.gap, full = `${g.before}${c.fr}${g.after}`.replace(/\s+/g, ' ').trim();
+    const opts = [c.fr, ...g.wrong].map((o, k) => ({ o, k })).sort(() => Math.random() - 0.5);
+    el.innerHTML = `${teach()}
+      <div class="card flat tint-beurre" style="margin:14px 0 0;padding:14px">
+        <p class="small muted" style="margin:0 0 6px">À toi : lequel va dans le trou ?</p>
+        <div class="fix-ctx" style="margin:0">« ${esc(g.before)}<span class="blank">______</span>${esc(g.after)} »</div>
+        <div class="small" style="margin:2px 0 4px">${esc(g.en)}</div>
+        <div class="options">${opts.map(x => `<button class="opt" data-k="${x.k}">${esc(x.o)}</button>`).join('')}</div>
+      </div>
+      <div id="fb"></div>${mistakeWhere(c)}
+      <div class="next-bar hidden" id="nb"><button class="btn block">Suivant</button></div>`;
+    let ok = false;
+    $$('.opt', el).forEach(b => b.onclick = () => {
+      ok = b.dataset.k === '0';
+      $$('.opt', el).forEach(o => { o.disabled = true; if (o.dataset.k === '0') o.classList.add('right'); });
+      if (!ok) b.classList.add('wrong');
+      $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'mid'}"><b>${ok ? 'Oui !' : 'Pas tout à fait.'}</b><div class="row"><div class="natural" style="flex:1">${esc(g.before)}<b>${esc(c.fr)}</b>${esc(g.after)}</div>${speakBtn(full)}</div>${ok ? '<div class="small muted">La prochaine fois, tu le diras toi-même.</div>' : '<div class="small muted">On le revoit dans 10 minutes.</div>'}</div>`;
+      speak(full); $('#nb', el).classList.remove('hidden');
+    });
+    $('#nb button', el).onclick = () => { st.review(c.id, ok ? 2 : 0); next(ok); };
+    return;
+  }
+  // Review: produce it from meaning.
+  const s = L.say;
+  el.innerHTML = `
+    <div class="row between"><p class="small muted" style="margin:0">Dis-le en français :</p>${tag}</div>
+    <div class="big-en" style="font-size:22px;font-weight:600;color:var(--ink);margin:6px 0 4px">${esc(s.en)}</div>
+    <button class="btn ghost small" id="hint" style="align-self:flex-start;padding-left:0">Un indice ?</button>
+    <textarea id="ans" placeholder="En français… (même approximatif)" style="min-height:70px" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+    <div id="fb"></div>
+    <div class="next-bar" id="reveal"><button class="btn block">Vérifier</button></div>${grades}`;
+  $('#hint', el).onclick = e => { e.target.outerHTML = `<div class="small" style="margin:0 0 8px;color:var(--ink-soft)">💡 « ${esc(L.meant)} » → ${esc(L.rule)}</div>`; };
+  const check = () => {
+    const a = $('#ans', el).value.trim();
+    const squash = x => fold(x).replace(/[' ]/g, '');
+    const ok = !!a && (squash(a).includes(squash(c.fr)) || similarity(s.fr, a) >= 0.8);
+    const at = s.fr.toLowerCase().indexOf(c.fr.toLowerCase());
+    const shown = at >= 0 ? `${esc(s.fr.slice(0, at))}<b>${esc(s.fr.slice(at, at + c.fr.length))}</b>${esc(s.fr.slice(at + c.fr.length))}` : esc(s.fr);
+    $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'mid'}"><b>${ok ? 'Bien vu !' : a ? 'Presque. La clé :' : 'La réponse :'}</b>
+      <div class="row"><div class="natural" style="flex:1">${shown}</div>${speakBtn(s.fr)}</div>
+      ${!ok && a ? `<div class="small muted">Toi : ${esc(a)}</div>` : ''}<div class="small">${esc(c.fr)} : ${esc(L.rule)}</div></div>`;
+    $('#reveal', el).classList.add('hidden'); $('#hint', el)?.remove(); showGrades(ok ? 2 : 0); speak(s.fr);
+  };
+  $('#reveal button', el).onclick = check;
+  return bind();
 }
 const stageChip = c => c.kind === 'fix' ? '<span class="stage fix">erreur</span>' : c.stage === 'prod' ? '<span class="stage prod">à dire</span>' : '<span class="stage recog">à reconnaître</span>';
 function viewPack(which) {
@@ -1738,21 +1757,23 @@ st.migrateCards(byId); st.backfillContext();
 // Every card that didn't come from a curated list gets checked once by Pote (in the background,
 // in batches): junk is removed, weak cards rewritten, and mistake cards get a fill-the-blank sentence.
 const CURATED = new Set(['slang', 'kit']);
-const needsReview = c => !c.reviewed && !CURATED.has(c.src);
+const needsReview = c => !CURATED.has(c.src) && (!c.reviewed || (c.kind === 'fix' && !c.lesson && (c.reviewTries || 0) < 2));
 let reviewing = null;
 function reviewDeck(only) {
   if (reviewing) return reviewing;
   if (!ai.hasKey() || !ai.online()) return Promise.resolve();
   const all = Object.values(S().cards);
-  const todo = (only ? [only] : []).concat(all.filter(needsReview).sort((a, b) => a.due - b.due))
-    .filter((c, i, a) => needsReview(c) && a.findIndex(x => x.id === c.id) === i).slice(0, 40);
+  // One card when a session is waiting on it (fast); otherwise small batches in the background.
+  const todo = only ? [only].filter(needsReview) : all.filter(needsReview).sort((a, b) => a.due - b.due).slice(0, 15);
   if (!todo.length) return Promise.resolve();
   const ids = new Set(todo.map(c => c.id)), others = all.filter(c => !ids.has(c.id));
   reviewing = ai.reviewCards(todo, others).then(items => {
     const log = st.applyReview(todo, items);
     if ((log.removed.length || log.changed.length) && (location.hash || '#/') === '#/') viewHome();
+    if (S().flags?.reviewErr) update(s => { delete s.flags.reviewErr; });
     if (Object.values(S().cards).some(needsReview)) setTimeout(() => reviewDeck(), 1500);
-  }).catch(() => {}).finally(() => { reviewing = null; });
+  }).catch(e => { update(s => { s.flags = { ...(s.flags || {}), reviewErr: { at: Date.now(), msg: String(e.message || e).slice(0, 200) } }; }); })
+    .finally(() => { reviewing = null; });
   return reviewing;
 }
 let reviewTimer = 0;

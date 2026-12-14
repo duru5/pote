@@ -25,7 +25,7 @@ export const GUIDE = `
       <i>Nouveau pour moi</i> = learn it from scratch; <i>Je connaissais</i> = skip ahead, Pote will just check you can <i>say</i> it in a couple of days. <i>Pas pour moi</i> (small link) removes it for good: use it rarely.</li>
     <li><b>Tu te souviens ?</b> (niveau 1): you see the French, remember what it means.</li>
     <li><b>À toi de le dire</b> (niveau 2): you see the English, you type it or say it in French. This is the part that fixes “forming thoughts is hard”. A word graduates here once you've recognised it for 4+ days.</li>
-    <li><b>Corrige-toi</b>: every mistake from your Brouillon, conversations or Bilan becomes its own card, and keeps coming back until you write it right.</li>
+    <li><b>Leçon perso</b>: every real mistake from your Brouillon, conversations or Bilan becomes a tiny lesson: what you meant, how French says it, two examples, then you pick it in a new sentence. Next time you say it yourself from English. Junk corrections are removed automatically (see Mon deck → Ménage du deck).</li>
   </ul>
   <p class="small"><b>What the buttons do:</b> each one shows when you'll see the card again, e.g. <i>Raté · 10 min</i>, <i>Bien · 4 j</i>. Raté brings it back today; Dur, a bit sooner; Bien, on schedule; Facile, much later. When you type an answer, Pote outlines the button it suggests. Be honest: “Raté” is the algorithm doing its job, not failure.</p>
   <p>Also in the mix:</p>

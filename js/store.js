@@ -200,7 +200,11 @@ export function applyReview(cards, items) {
       }
       if (card.kind === 'fix') {
         if (it.ctx_ok === false) card.ctx = '';
-        if (it.use_en && (it.before || it.after)) card.use = { before: it.before, after: it.after, en: it.use_en };
+        if (it.meant && it.gap_en && it.say_en && it.say_fr && it.wrong1 && it.wrong2) {
+          card.lesson = { meant: it.meant, rule: it.rule, ex: [[it.ex1_fr, it.ex1_en], [it.ex2_fr, it.ex2_en]].filter(x => x[0]),
+            gap: { before: it.gap_before, after: it.gap_after, en: it.gap_en, wrong: [it.wrong1, it.wrong2] }, say: { en: it.say_en, fr: it.say_fr } };
+          delete card.use;
+        } else card.reviewTries = (card.reviewTries || 0) + 1;
       }
       card.reviewed = true;
     }

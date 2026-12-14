@@ -25,7 +25,7 @@ const T = {
   'Sans clé API': ['Without an API key', 2], 'Branche Claude d\'abord.': ['Connect Claude first.', 2],
   // session drills
   'Tu te souviens ?': ['Remember this?', 2], 'À toi de le dire': ['Your turn to say it', 2], 'Nouveau': ['New', 1], 'Comment on dit ?': ['How do you say it?', 2],
-  'Écoute': ['Listen', 1], 'Corrige-toi': ['Fix your mistake', 2], 'Grammaire de poche': ['Pocket grammar', 2], 'Répète': ['Repeat', 1],
+  'Écoute': ['Listen', 1], 'Corrige-toi': ['Fix your mistake', 2], 'Leçon perso': ['From your mistakes', 2], 'Grammaire de poche': ['Pocket grammar', 2], 'Répète': ['Repeat', 1],
   'Ça veut dire quoi ?': ['What does it mean?', 2], 'Ça veut dire…': ['It means…', 2], 'Comment tu dis :': ['How do you say:', 2],
   'Dans ma tête': ['Said it in my head', 2], 'Dis-le': ['Say it', 1], 'Je connaissais': ['I already knew it', 2], 'Nouveau pour moi': ['New to me', 2],
   'Pas pour moi — ne plus me le montrer': ['Not for me — never show it again', 3], 'Raté': ['Missed', 2], 'Dur': ['Hard', 1], 'Bien': ['Good', 1], 'Facile': ['Easy', 1],
