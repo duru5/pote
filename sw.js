@@ -1,6 +1,6 @@
 // Offline cache + push notifications. Bump VERSION on every deploy.
-const VERSION = 'pote-v1.8.3';
-const CORE = ['./', 'index.html', 'styles.css?v=18', 'manifest.webmanifest', 'js/app.js?v=18', 'js/content.js', 'js/store.js', 'js/ai.js', 'js/speech.js', 'js/config.js', 'js/guide.js', 'js/gloss.js', 'js/verbs.js', 'js/dialogues.js', 'js/ecoute.js', 'js/notif.js', 'js/daily.js', 'js/wordhour.js', 'js/bases.js',
+const VERSION = 'pote-v1.8.4';
+const CORE = ['./', 'index.html', 'styles.css?v=19', 'manifest.webmanifest', 'js/app.js?v=19', 'js/content.js', 'js/store.js', 'js/ai.js', 'js/speech.js', 'js/config.js', 'js/guide.js', 'js/gloss.js', 'js/verbs.js', 'js/dialogues.js', 'js/ecoute.js', 'js/notif.js', 'js/daily.js', 'js/wordhour.js', 'js/bases.js',
   'vendor/anthropic-sdk.mjs', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -35,6 +35,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
   if (url.hostname === 'api.anthropic.com') return; // never cache API calls
+  if (url.searchParams.has('check')) return; // update checks always go to the network
   if (url.origin === location.origin) e.respondWith(networkFirst(e.request));
   else if (/fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) e.respondWith(cacheFirst(e.request));
 });

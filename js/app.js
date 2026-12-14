@@ -1588,17 +1588,15 @@ function viewSettings() {
     <div class="row" style="gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:10px"><button class="btn small soft" id="upd">Chercher une mise à jour</button></div>
     <p id="updout" class="small muted" style="text-align:center;margin:0 0 14px"></p>
   `, null);
+  // Never hangs: every step has a time limit, and it always ends with a message or a reload.
   $('#upd').onclick = async () => {
-    const b = $('#upd'); b.disabled = true; b.innerHTML = '<span class="spinner"></span>';
-    try {
-      const found = await checkUpdate(true);
-      if (found) { $('#updout').textContent = 'Nouvelle version trouvée, rechargement…'; setTimeout(applyUpdate, 4000); return; }
-      const r = await fetch('index.html', { cache: 'no-store' }).then(r => r.text());
-      const live = (r.match(/POTE_VERSION = '([^']+)'/) || [])[1];
-      if (live && live !== window.POTE_VERSION) { $('#updout').textContent = `Version ${live} disponible, rechargement…`; setTimeout(hardRefresh, 800); return; }
-      $('#updout').textContent = live ? `À jour ✓ (v${live})` : 'Hors ligne ?';
-    } catch (e) { $('#updout').textContent = 'Hors ligne ? ' + e.message; }
-    b.disabled = false; b.textContent = 'Chercher une mise à jour';
+    const b = $('#upd'), out = $('#updout');
+    b.disabled = true; b.innerHTML = '<span class="spinner"></span>'; out.textContent = 'Je vérifie…';
+    const live = await liveVersion();
+    if (!live) { out.textContent = 'Pas de réponse du serveur. T\'es en ligne ? Réessaie dans un instant.'; b.disabled = false; b.textContent = 'Chercher une mise à jour'; return; }
+    if (live === window.POTE_VERSION) { out.textContent = `À jour ✓ (v${live})`; b.disabled = false; b.textContent = 'Chercher une mise à jour'; navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {}); return; }
+    out.textContent = `Version ${live} trouvée, je la télécharge…`;
+    await installUpdate(n => { out.textContent = `Version ${live} : ${n}`; });
   };
   const set = (k, v) => update(x => { x.settings[k] = v; });
   $('#name').onchange = e => set('name', e.target.value.trim());
@@ -1803,28 +1801,47 @@ function updateBar() {
   b.onclick = applyUpdate; document.body.appendChild(b);
 }
 const atHome = () => !location.hash.replace(/^#\/?/, '');
+const within = (ms, p) => Promise.race([Promise.resolve(p).catch(() => null), new Promise(z => setTimeout(() => z(null), ms))]);
+// The version on the server right now (null if it can't be reached in 8 s).
+async function liveVersion() {
+  // sw.js isn't in the offline cache, so even an older service worker can't answer this from its cache.
+  const r = await within(8000, fetch(`sw.js?check=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.text() : null));
+  return r ? (r.match(/VERSION = 'pote-v([^']+)'/) || [])[1] || null : null;
+}
+// Fetch every app file fresh, drop the old copies, and reload. The service worker itself is kept
+// (unregistering it would also cancel the push subscription, i.e. the notifications).
+async function installUpdate(progress = () => {}) {
+  const go = () => { try { sessionStorage.poteJustUpdated = Date.now(); } catch {} location.replace(`./?u=${Date.now()}#/settings`); };
+  const stop = setTimeout(go, 25000);
+  try {
+    const sw = await within(8000, fetch(`sw.js?check=${Date.now()}`, { cache: 'no-store' }).then(r => r.text()));
+    const files = sw ? [...((sw.match(/const CORE = \[([\s\S]*?)\];/) || [])[1] || '').matchAll(/'([^']+)'/g)].map(m => m[1]) : [];
+    let n = 0;
+    progress('téléchargement…');
+    await within(15000, Promise.all(files.map(f => fetch(f, { cache: 'reload' }).then(() => progress(`téléchargement ${++n}/${files.length}`)).catch(() => {}))));
+    const keys = await within(3000, caches.keys()) || [];
+    await within(3000, Promise.all(keys.filter(k => k !== 'pote-meta').map(k => caches.delete(k))));
+    progress('rechargement…');
+    await within(4000, navigator.serviceWorker?.getRegistration().then(r => r?.update()));
+  } finally { clearTimeout(stop); go(); }
+}
 async function checkUpdate(force) {
-  const reg = await navigator.serviceWorker?.getRegistration();
+  const reg = await within(8000, navigator.serviceWorker?.getRegistration());
   if (!reg) return false;
-  await reg.update();
+  await within(8000, reg.update());
   const w = reg.installing || reg.waiting;
   if (!w) return false;
-  if (force) { if (w.state === 'installed') w.postMessage('skip'); }
+  if (force && w.state === 'installed') w.postMessage('skip');
   return true;
 }
-async function hardRefresh() {
-  // Last resort: drop cached files (never the app data in localStorage) and reload from the network.
-  const keys = await caches.keys();
-  await Promise.all(keys.filter(k => k !== 'pote-meta').map(k => caches.delete(k)));
-  const reg = await navigator.serviceWorker?.getRegistration();
-  if (reg) await reg.unregister();
-  location.reload();
-}
+const hardRefresh = () => installUpdate();
 window.poteUpdate = { checkUpdate, hardRefresh };
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController || updatePending) return;
+    // Right after « Chercher une mise à jour » this page already runs the new files: just let the new worker take over.
+    if (Date.now() - (+sessionStorage.poteJustUpdated || 0) < 120e3) return;
     updatePending = true;
     if (atHome() || document.hidden) applyUpdate(); else updateBar();
   });
