@@ -178,7 +178,38 @@ export function migrateCards(lookup) {
     s.cardsVersion = 2;
   });
 }
+// ---- Every answer is kept (on the phone, and in the gist backup) so progress can be measured over time.
+// {t, type, mode, id, ok, q, a}: type = card|lesson|new|bases|verb|say|listen|grammar|speak|bilan
+export function logAnswer(e) {
+  update(s => { s.answers = [...(s.answers || []), { t: Date.now(), ...e, q: String(e.q || '').slice(0, 120), a: String(e.a || '').slice(0, 120) }].slice(-5000); });
+}
+export function answerStats(weeks = 8) {
+  const all = state.answers || [], ws = weekStart();
+  const out = [];
+  for (let k = weeks - 1; k >= 0; k--) {
+    const from = ws - k * 7 * DAY, to = from + 7 * DAY;
+    const a = all.filter(x => x.t >= from && x.t < to);
+    out.push({ from, n: a.length, ok: a.filter(x => x.ok).length, pct: a.length ? Math.round(a.filter(x => x.ok).length / a.length * 100) : null });
+  }
+  const byType = (from, to) => {
+    const m = {};
+    for (const x of all.filter(x => x.t >= from && x.t < to)) { const k = x.type === 'card' ? `card:${x.mode || '?'}` : x.type; (m[k] = m[k] || { n: 0, ok: 0 }); m[k].n++; if (x.ok) m[k].ok++; }
+    return m;
+  };
+  return { weeks: out, thisWeek: byType(ws, Infinity), lastWeek: byType(ws - 7 * DAY, ws), total: all.length };
+}
+// Recently missed deck items (for the weekly quiz).
+export function recentMisses(days = 14) {
+  const since = Date.now() - days * DAY, seen = new Set(), out = [];
+  for (const x of [...(state.answers || [])].reverse()) {
+    if (x.t < since) break;
+    if ((x.type === 'card' || x.type === 'lesson') && !x.ok && x.id && !seen.has(x.id) && state.cards[x.id]) { seen.add(x.id); out.push(state.cards[x.id]); }
+  }
+  return out;
+}
+
 // ---- Deck review results (see ai.reviewCards). Removed cards are kept in a log so they can come back.
+export const CURATED = ['slang', 'kit'];
 export function applyReview(cards, items) {
   const log = { removed: [], changed: [] };
   update(s => {
@@ -186,13 +217,14 @@ export function applyReview(cards, items) {
       const card = s.cards[c.id]; if (!card) continue;
       const it = items.find(x => x.id === c.id);
       if (!it) { card.reviewTries = (card.reviewTries || 0) + 1; if (card.reviewTries >= 2) card.reviewed = true; continue; }
-      if (it.verdict === 'drop' && !card.keep) {
+      const locked = card.keep || card.reviewed || CURATED.includes(card.src);
+      if (it.verdict === 'drop' && !locked) {
         delete s.cards[c.id];
         const m = card.kind === 'fix' && s.mistakes.find(x => x.id === card.mistakeId); if (m) m.noCard = true;
         log.removed.push({ card, reason: it.reason });
         continue;
       }
-      if (it.verdict === 'fix') {
+      if (it.verdict === 'fix' && !locked) {
         const prev = { fr: card.fr, en: card.en, ex: card.ex || '', exEn: card.exEn || '' };
         if (it.fr) card.fr = it.fr; if (it.en) card.en = it.en;
         if (card.kind !== 'fix' && it.ex) { card.ex = it.ex; card.exEn = it.exEn || ''; }
@@ -204,6 +236,12 @@ export function applyReview(cards, items) {
           card.lesson = { meant: it.meant, rule: it.rule, ex: [[it.ex1_fr, it.ex1_en], [it.ex2_fr, it.ex2_en]].filter(x => x[0]),
             gap: { before: it.gap_before, after: it.gap_after, en: it.gap_en, wrong: [it.wrong1, it.wrong2] }, say: { en: it.say_en, fr: it.say_fr } };
           delete card.use;
+        } else card.reviewTries = (card.reviewTries || 0) + 1;
+      }
+      if (card.kind !== 'fix') {
+        if (it.cloze_en && (it.cloze_before || it.cloze_after) && it.convo_a && it.convo_en) {
+          card.drill = { cloze: { before: it.cloze_before, after: it.cloze_after, en: it.cloze_en },
+            convo: { a: it.convo_a, aEn: it.convo_a_en, before: it.convo_before, after: it.convo_after, en: it.convo_en } };
         } else card.reviewTries = (card.reviewTries || 0) + 1;
       }
       card.reviewed = true;
@@ -249,10 +287,12 @@ export function weekDays() {
 }
 
 export const currentCefr = () => (state.bilans.find(b => /[ABC][12]/.test(b.cefr || '')) || {}).cefr || '';
+// Weeks start on Monday. The quiz is due once per calendar week.
+export function weekStart(t = Date.now()) { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); }
 export function bilanDue() {
-  const last = state.bilans[0];
+  const last = state.bilans.find(b => !b.pending || b.scores);
   if (!last) return true; // first one any time
-  return Date.now() - last.date > 6 * DAY;
+  return last.date < weekStart();
 }
 
 export function daysUntil(dateStr) {

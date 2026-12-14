@@ -134,6 +134,7 @@ function viewHome() {
     <div class="row between"><div class="tricolore"></div><div class="row" style="gap:8px;margin-top:-14px">${quietBtn()}<a href="#/settings" class="icon-btn" aria-label="Réglages">${I.gear}</a></div></div>
     <div class="row between"><div class="tiny">${JOURS[d.getDay()]} ${d.getDate()} ${MOIS[d.getMonth()]}</div><a class="chip ciel" href="#/me" style="text-decoration:none">Niveau ${esc(st.currentCefr() || '?')}</a></div>
     <h1 style="margin-top:4px">${hello}${name}.</h1>
+    ${bilanPrompt()}
     <p class="muted" style="margin:6px 0 0">T'as combien de temps ?</p>
     <div class="times">
       <button class="time t2" data-go="#/session/2"><b>2</b><span>min · vite fait</span></button>
@@ -176,6 +177,7 @@ function viewHome() {
   $$('[data-go]').forEach(b => b.onclick = () => location.hash = b.dataset.go);
   const { slot, ...card } = w;
   const add = $('#addwod'); if (add) add.onclick = () => { st.addCard(card); toast('Ajouté à ton deck'); viewHome(); };
+  const bl = $('#bilanlater'); if (bl) bl.onclick = () => { localStorage.poteBilanSnooze = Date.now(); $('#bilanask').remove(); };
   const undo = $('#undowod'); if (undo) undo.onclick = () => { st.removeCard(w.id); toast('Retiré'); viewHome(); };
   const bs = bases.stats();
   $('#basesrow').innerHTML = `<div class="list-row" data-go="#/bases"><div class="ico" style="background:var(--sauge)">🧱</div><div class="meta"><b>Les bases · niveau ${bs.lvl + 1}/${bases.TIERS.length}</b><span>${esc(bs.name)} · ${bs.known}/${bs.total} sus</span></div><span class="small muted">3 min</span></div>`;
@@ -191,6 +193,14 @@ function viewHome() {
 
 // ================= SESSIONS (micro-drills)
 const cardReady = c => c.kind !== 'fix' || !!c.lesson || !!c.en || (ai.hasKey() && ai.online());
+// Weekly quiz reminder at the top of home. "Plus tard" hides it for 3 hours, then it asks again.
+function bilanPrompt() {
+  if (!st.bilanDue() || Date.now() - (+localStorage.poteBilanSnooze || 0) < 3 * 3600e3) return '';
+  const first = !S().bilans.length;
+  return `<div class="card tint-ciel" id="bilanask"><div class="row between"><b>🧭 ${first ? 'Ton premier quiz de niveau' : 'Ton quiz de la semaine'}</b><span class="chip framboise">à faire</span></div>
+    <p class="small" style="margin:6px 0 12px">${first ? 'Commence par là : ~8 minutes pour savoir où t\'en es.' : 'Pas encore fait cette semaine. ~8 minutes : écoute, vocabulaire, tes propres mots, un peu d\'écriture. Ça mesure tes progrès et adapte tes exercices.'}</p>
+    <div class="grid2"><a class="btn" href="#/bilan">C'est parti</a><button class="btn soft" id="bilanlater">Plus tard</button></div></div>`;
+}
 function cleanupNote() {
   const c = S().cleanup; if (!c || (S().cleanupSeen || 0) >= c.date) return '';
   return `<div class="card tint-sauge" data-go="#/menage" style="margin-top:14px"><b>🧹 J'ai fait le ménage dans ton deck</b><p class="small" style="margin:4px 0 0">${c.removed.length} carte${c.removed.length > 1 ? 's' : ''} inutile${c.removed.length > 1 ? 's' : ''} retirée${c.removed.length > 1 ? 's' : ''}, ${c.changed.length} réécrite${c.changed.length > 1 ? 's' : ''}. Chaque erreur est devenue une mini-leçon. <u>Voir</u></p></div>`;
@@ -280,7 +290,12 @@ function viewSession(mins, only) {
   const items = buildSession(mins, only);
   let i = 0, score = 0;
   if (!items.length) { render(`${topBar('Session')}<div class="empty">Rien pour l'instant. Ajoute des mots depuis Leçons !</div>`); return; }
-  const next = (ok) => { if (ok) score++; st.tick(); i++; i < items.length ? step() : finish(); };
+  const next = (ok, info = {}) => {
+    const it = items[i];
+    const type = it.type === 'card' ? (it.card.kind === 'fix' ? 'lesson' : 'card') : it.type;
+    st.logAnswer({ type, id: it.card?.id || it.item?.id || '', ok: !!ok, ...info });
+    if (ok) score++; st.tick(); i++; i < items.length ? step() : finish();
+  };
   const step = () => {
     const it = items[i];
     const [label, tone] = it.type === 'card' ? (it.card.kind === 'fix' ? KIND.fix : it.card.stage === 'prod' ? KIND.prod : KIND.card) : KIND[it.type];
@@ -376,51 +391,10 @@ const DRILLS = {
       });
     }
     if (c.kind === 'fix') return fixLesson(c, el, next, grades, showGrades, bind);
-    if (c.stage === 'prod') {
-      el.innerHTML = `
-        <div class="row between">${regChip(c.reg)}</div>
-        <p class="small muted" style="margin:10px 0 2px">Comment tu dis :</p>
-        <div class="big-en" style="font-size:22px;font-weight:600;color:var(--ink)">${esc(c.en)}</div>
-        <textarea id="ans" placeholder="En français…" style="min-height:70px;margin-top:14px" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
-        ${canListen ? `<button class="btn small soft" id="mic" style="margin-top:8px">${I.mic.replace('<svg', '<svg width="16" height="16"')} Dis-le</button>` : ''}
-        <div id="back" class="hidden">
-          <div class="row" style="margin-top:14px"><div class="big-fr" style="flex:1">${esc(c.fr)}</div>${speakBtn(c.fr)}</div>
-          <div id="fb"></div>${ex}
-        </div>
-        <div class="next-bar grid2" id="reveal"><button class="btn soft" id="head">Dans ma tête</button><button class="btn" id="chk">Vérifier</button></div>${grades}`;
-      const reveal = typed => {
-        $('#back', el).classList.remove('hidden'); $('#reveal', el).classList.add('hidden');
-        let sug = null;
-        if (typed) {
-          const variants = c.fr.split(/\s+\/\s+/).map(v => v.replace(/\(e\)|\(s\)|…|\.\.\./g, ''));
-          const sim = Math.max(...variants.map(v => similarity(v, typed)));
-          sug = sim >= 0.9 ? 2 : sim >= 0.6 ? 1 : 0;
-          $('#fb', el).innerHTML = `<div class="small" style="margin-top:6px">${sug === 2 ? '✓ C\'est ça.' : sug === 1 ? 'Presque — compare bien.' : 'Pas encore — c\'est normal, c\'est le plus dur.'} <span class="muted">Toi : ${esc(typed)}</span></div>`;
-        }
-        showGrades(sug); speak(c.fr);
-      };
-      $('#chk', el).onclick = () => { const a = $('#ans', el).value.trim(); a ? reveal(a) : reveal(null); };
-      $('#head', el).onclick = () => reveal(null);
-      const mic = $('#mic', el);
-      if (mic) mic.onclick = async () => {
-        mic.disabled = true; mic.textContent = 'J\'écoute…';
-        try { const alts = await listen(); $('#ans', el).value = alts[0] || ''; reveal(alts[0] || null); }
-        catch { mic.disabled = false; mic.textContent = 'Réessaie'; }
-      };
-      return bind();
-    }
-    el.innerHTML = `
-      <div class="row"><div class="big-fr" style="flex:1">${esc(c.fr)}</div>${speakBtn(c.fr)}</div>
-      <div class="muted small" style="margin-top:6px">Ça veut dire quoi ?</div>
-      <div id="back" class="hidden">
-        <div class="big-en" style="margin-top:14px">${esc(c.en)}</div>${ex}
-      </div>
-      <div class="next-bar" id="reveal"><button class="btn block">Voir</button></div>${grades}`;
-    speak(c.fr, { auto: true });
-    $('#reveal button', el).onclick = () => { $('#back', el).classList.remove('hidden'); $('#reveal', el).classList.add('hidden'); showGrades(null); };
-    bind();
+    return wordExercise(c, el, next);
   },
   new(it, el, next) {
+    // A new phrase: learn it, then use it right away. "Je connais déjà" has to be proved.
     const v = it.item;
     el.innerHTML = `
       <div class="row between">${regChip(v.reg)}</div>
@@ -429,13 +403,22 @@ const DRILLS = {
       <div class="ex"><div class="row"><div class="fr" style="flex:1">${esc(v.ex)}</div>${speakBtn(v.ex)}</div><div class="en">${esc(v.exEn)}</div></div>
       ${v.note ? `<p class="small muted">${esc(v.note)}</p>` : ''}
       <div class="next-bar stack-col">
-        <div class="grid2" style="width:100%"><button class="btn soft" id="know">Je connaissais</button><button class="btn" id="add">Nouveau pour moi</button></div>
-        <button class="linkish small" id="block">Pas pour moi — ne plus me le montrer</button>
+        <div class="grid2" style="width:100%"><button class="btn soft" id="know">Je la connais déjà</button><button class="btn" id="add">Je l'apprends</button></div>
+        <button class="linkish small" id="block">Pas pour moi, ne plus me la montrer</button>
       </div>`;
     speak(v.fr, { auto: true });
-    $('#know', el).onclick = () => { st.addCard(v, 'slang', { known: true }); toast('On vérifiera que tu sais le dire'); next(true); };
-    $('#add', el).onclick = () => { st.addCard(v); next(true); };
-    $('#block', el).onclick = () => { st.blockItem(v.id); toast('Ok, il ne reviendra plus'); next(true); };
+    $('#block', el).onclick = () => { st.blockItem(v.id); toast('Ok, elle ne reviendra plus'); next(true, { mode: 'skip', q: v.fr }); };
+    // Prove it: say it from English. Right → it goes in as known; wrong → as new.
+    $('#know', el).onclick = () => {
+      const c = { ...v, id: v.id, stage: 'prod' };
+      exercise(el, c, 'translate', true, (g, info) => { st.addCard(v, 'slang', { known: g >= 2 }); if (g >= 2) toast('Ajoutée comme connue'); }, next);
+    };
+    // Learning it: use it once in a sentence (pick the right one).
+    $('#add', el).onclick = () => {
+      st.addCard(v);
+      const c = { ...v, stage: 'recog' };
+      exercise(el, c, localCloze(c) ? 'cloze' : 'meaning', false, () => {}, next);
+    };
   },
   verb(it, el, next) {
     let k = 0, right = 0;
@@ -489,19 +472,21 @@ const DRILLS = {
     $('#hint', el).onclick = e => { e.target.outerHTML = `<p class="small muted">💡 ${esc(x.hint)}</p>`; };
     let stage = 0, ok = false;
     const selfRate = () => {
+      const a = $('#ans', el).value.trim(), sim = a ? Math.max(...x.models.map(m => similarity(m, a))) : -1;
       $('#fb', el).innerHTML = `<div class="feedback mid"><div class="small muted">Version naturelle :</div><div class="row"><div class="natural" style="flex:1">${esc(x.models[0])}</div>${speakBtn(x.models[0])}</div>${x.models[1] ? `<div class="small">ou : ${esc(x.models[1])}</div>` : ''}</div>
-        <div class="grid2" style="margin-top:12px"><button class="btn soft" data-ok="0">Pas trouvé</button><button class="btn" data-ok="1">Je l'avais</button></div>`;
+        ${sim >= 0 ? `<div class="small" style="margin-top:6px">${sim >= 0.8 ? '✓ Très proche.' : sim >= 0.5 ? 'Pas loin.' : a ? 'Compare bien.' : ''}</div>` : ''}
+        <div class="next-bar"><button class="btn block" id="nx">Suivant</button></div>`;
       $('#go', el).classList.add('hidden');
-      $$('[data-ok]', el).forEach(b => b.onclick = () => next(b.dataset.ok === '1'));
+      $('#nx', el).onclick = () => next(sim >= 0.8, { mode: 'local', q: x.en, a });
     };
     $('#go', el).onclick = async () => {
-      if (stage === 2) return next(ok);
+      if (stage === 2) return next(ok, { mode: 'claude', q: x.en, a: it.said || '' });
       const a = $('#ans', el).value.trim();
       if (!ai.hasKey() || !a || !ai.online()) return selfRate();
       stage = 1; const btn = $('#go', el); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Pote réfléchit…';
       try {
         const r = await ai.checkAnswer(x.en, a, x.models);
-        ok = r.verdict === 'parfait';
+        ok = r.verdict === 'parfait'; it.said = a;
         st.logMistakes(r.corrections || [], 'drill', a);
         const cls = { parfait: 'good', presque: 'mid', pas_encore: 'bad' }[r.verdict];
         const title = { parfait: 'Parfait !', presque: 'Presque !', pas_encore: 'Pas encore.' }[r.verdict];
@@ -1090,6 +1075,125 @@ function viewRead(id) {
 
 // Fix cards: show the sentence the mistake came from, with the part to fix highlighted.
 const SRC_FR = { journal: 'ton brouillon', convo: 'une conversation', drill: 'un exercice', bilan: 'ton bilan' };
+// ---------- Word-card exercises (no more "do you know it?" + self-rating)
+// Modes: cloze (fill the blank in a sentence), convo (complete a conversation), translate (English → French),
+// meaning (French → pick the English). First stage (recog): pick from 3; second stage (prod): type it.
+// Graded automatically: right 2 (Bien), close 1 (Dur), wrong 0 (Raté). Every answer is logged.
+const variantsOf = fr => String(fr || '').split(/\s+\/\s+/).map(v => v.replace(/\(e\)|\(s\)|…|\.\.\./g, '').trim()).filter(Boolean);
+const squash = x => fold(x).replace(/[' ]/g, '');
+function lev(a, b) {
+  const m = a.length, n = b.length; if (!m || !n) return m || n;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+  return prev[n];
+}
+// 2 right, 1 close (small slip), 0 wrong. Accents, apostrophes, spaces and capitals don't count.
+function gradeTyped(target, typed, fullSentence = '') {
+  const a = squash(typed); if (!a) return 0;
+  let best = 0;
+  for (const v of variantsOf(target)) {
+    const b = squash(v); if (!b) continue;
+    if (a === b || (fullSentence && a === squash(fullSentence))) return 2;
+    const d = lev(a, b), r = d / Math.max(a.length, b.length);
+    if (d <= 1 && b.length >= 6) return 2;
+    if (r <= 0.3) best = Math.max(best, 1);
+  }
+  if (fullSentence && similarity(fullSentence, typed) >= 0.85) return 2;
+  return best;
+}
+// A blank made from the card's own example, when it contains the phrase.
+function localCloze(c) {
+  const ex = String(c.ex || ''), v = variantsOf(c.fr)[0]; if (!ex || !v) return null;
+  const at = ex.toLowerCase().indexOf(v.toLowerCase()); if (at < 0) return null;
+  return { before: ex.slice(0, at), after: ex.slice(at + v.length), en: c.exEn || '', ans: ex.slice(at, at + v.length) };
+}
+function distractors(c, n = 2) {
+  const used = new Set([squash(c.fr)]), maxReg = Math.min(S().settings.slangLevel || 2, 3);
+  const pool = [...shuffle(Object.values(S().cards).filter(x => x.kind !== 'fix' && (x.reg || 1) <= maxReg)), ...shuffle(ALL_VOCAB.filter(x => (x.reg || 1) <= maxReg))];
+  const len = variantsOf(c.fr)[0]?.length || 8, out = [];
+  for (const x of pool.sort((a, b) => Math.abs(variantsOf(a.fr)[0]?.length - len) - Math.abs(variantsOf(b.fr)[0]?.length - len) + (Math.random() - 0.5) * 12)) {
+    const f = variantsOf(x.fr)[0]; if (!f || used.has(squash(f))) continue; used.add(squash(f)); out.push(f); if (out.length >= n) break;
+  }
+  return out;
+}
+function meaningDistractors(c, n = 2) {
+  const used = new Set([fold(c.en)]), out = [];
+  for (const x of shuffle([...ALL_VOCAB, ...Object.values(S().cards).filter(x => x.kind !== 'fix')])) { const e = String(x.en || ''); if (!e || used.has(fold(e))) continue; used.add(fold(e)); out.push(e); if (out.length >= n) break; }
+  return out;
+}
+function pickMode(c) {
+  const modes = [];
+  if (c.drill?.cloze || localCloze(c)) modes.push('cloze');
+  if (c.drill?.convo) modes.push('convo');
+  modes.push(c.stage === 'prod' ? 'translate' : 'meaning');
+  const fresh = modes.filter(m => m !== c.lastMode);
+  return pick(fresh.length ? fresh : modes);
+}
+function wordExercise(c, el, next) {
+  const mode = pickMode(c);
+  update(s => { if (s.cards[c.id]) s.cards[c.id].lastMode = mode; });
+  exercise(el, c, mode, c.stage === 'prod', (g) => {
+    const r = st.review(c.id, g);
+    if (r.promoted) toast('↑ Niveau 2 : maintenant tu vas le dire toi-même');
+  }, next, true);
+}
+// Renders one exercise. typed: type the answer, else pick from 3. onGrade(g, info) stores the result.
+function exercise(el, c, mode, typed, onGrade, next, scheduled = false) {
+  const v = variantsOf(c.fr)[0] || c.fr;
+  const g = mode === 'cloze' ? (c.drill?.cloze || localCloze(c)) : null, k = mode === 'convo' ? c.drill.convo : null;
+  const gap = g || (k && { before: k.before, after: k.after, en: k.en });
+  const answerText = g?.ans || v;
+  const full = gap ? `${gap.before}${answerText}${gap.after}`.replace(/\s+/g, ' ').trim() : v;
+  const blank = gap ? `« ${esc(gap.before)}<span class="blank">______</span>${esc(gap.after)} »` : '';
+  const prompt = mode === 'cloze' ? `<p class="small muted" style="margin:0">Complète la phrase :</p><div class="fix-ctx">${blank}</div><div class="small" style="margin:-2px 0 8px">${esc(gap.en)}</div>`
+    : mode === 'convo' ? `<p class="small muted" style="margin:0">Complète la conversation :</p>
+        <div class="convo-mini"><div class="bubble them">${esc(k.a)}<div class="tiny" style="text-transform:none;letter-spacing:0">${esc(k.aEn || '')}</div></div>
+        <div class="bubble me">${blank}<div class="tiny" style="text-transform:none;letter-spacing:0">${esc(k.en)}</div></div></div>`
+    : mode === 'translate' ? `<p class="small muted" style="margin:0">Comment tu dis en français :</p><div class="big-en" style="font-size:22px;font-weight:600;color:var(--ink);margin:6px 0 8px">${esc(c.en)}</div>`
+    : `<p class="small muted" style="margin:0">Ça veut dire quoi ?</p><div class="row" style="margin:6px 0 8px"><div class="big-fr" style="flex:1">${esc(c.fr)}</div>${speakBtn(c.fr)}</div>`;
+  // Options look alike (same capital letter or not), so the case never gives the answer away.
+  const capFirst = gap ? !gap.before.trim() : /^[A-ZÀ-Ý]/.test(answerText);
+  const likeAnswer = o => { const f = o.charAt(0); return (capFirst ? f.toUpperCase() : f.toLowerCase()) + o.slice(1); };
+  const opts = mode === 'meaning' ? shuffle([c.en, ...meaningDistractors(c)]) : shuffle([answerText, ...distractors(c).map(likeAnswer)]);
+  const right = mode === 'meaning' ? c.en : answerText;
+  el.innerHTML = `<div class="row between">${regChip(c.reg || 1)}<span class="tiny">${typed ? 'Écris-le' : 'Choisis'}</span></div>${prompt}
+    ${typed ? `<input id="ans" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="${mode === 'translate' ? 'En français…' : 'Ce qui manque…'}">
+      <div class="next-bar" id="reveal"><button class="btn block">Vérifier</button></div>`
+    : `<div class="options">${opts.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join('')}</div>`}
+    <div id="fb"></div><div class="next-bar hidden" id="nb"><button class="btn block">Suivant</button></div>`;
+  if (mode === 'meaning') speak(c.fr, { auto: true });
+  let done = false;
+  const finishWith = (grade, said) => {
+    if (done) return; done = true;
+    const show = mode === 'meaning' ? `<div class="row"><div class="natural" style="flex:1"><b>${esc(c.fr)}</b> = ${esc(c.en)}</div>${speakBtn(c.fr)}</div>`
+      : `<div class="row"><div class="natural" style="flex:1">${gap ? `${esc(gap.before)}<b>${esc(answerText)}</b>${esc(gap.after)}` : `<b>${esc(c.fr)}</b>`}</div>${speakBtn(full)}</div>`;
+    const due = scheduled ? st.previewLabel(S().cards[c.id] || c, grade) : '';
+    const fbHtml = g2 => `<div class="feedback ${g2 === 2 ? 'good' : g2 === 1 ? 'mid' : 'bad'}"><b>${g2 === 2 ? 'Oui !' : g2 === 1 ? 'Presque.' : 'Pas encore.'}</b>${show}
+      ${said && g2 < 2 ? `<div class="small muted">Toi : ${esc(said)}</div>` : ''}${c.ex && mode !== 'cloze' ? `<div class="small muted">${esc(c.ex)}</div>` : ''}
+      ${due ? `<div class="tiny" style="text-transform:none;letter-spacing:0;margin-top:6px">Revient ${g2 === 0 ? 'dans 10 min' : `dans ${esc(st.previewLabel(S().cards[c.id] || c, g2))}`}</div>` : ''}
+      ${g2 < 2 && typed ? '<button class="linkish small" id="iwasright">J\'avais bon, compte-le juste</button>' : ''}</div>`;
+    $('#fb', el).innerHTML = fbHtml(grade);
+    $('#reveal', el)?.classList.add('hidden'); $('#nb', el).classList.remove('hidden');
+    speak(mode === 'meaning' ? c.fr : full);
+    let final = grade;
+    const ov = $('#iwasright', el); if (ov) ov.onclick = () => { final = 2; $('#fb', el).innerHTML = fbHtml(2).replace('Oui !', 'Compté juste ✓'); };
+    $('#nb button', el).onclick = () => { onGrade(final, {}); next(final >= 2, { mode, grade: final, q: mode === 'translate' ? c.en : mode === 'meaning' ? c.fr : full, a: said || '', override: final !== grade || undefined }); };
+    void due;
+  };
+  if (typed) {
+    const go = () => { const a = $('#ans', el).value.trim(); finishWith(mode === 'meaning' ? 0 : gradeTyped(answerText, a, mode === 'translate' ? '' : full), a); };
+    $('#reveal button', el).onclick = go;
+    $('#ans', el).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+  } else {
+    $$('.opt', el).forEach(b => b.onclick = () => {
+      const ok = opts[+b.dataset.i] === right;
+      $$('.opt', el).forEach(o => { o.disabled = true; if (opts[+o.dataset.i] === right) o.classList.add('right'); });
+      if (!ok) b.classList.add('wrong');
+      finishWith(ok ? 2 : 0, ok ? '' : opts[+b.dataset.i]);
+    });
+  }
+}
+
 // A mistake card is a tiny lesson, never "fix your fragment":
 //  first time (or after a miss): learn it (meaning, rule, examples), then pick it in a new sentence;
 //  after that: say it yourself from an English sentence.
@@ -1110,7 +1214,7 @@ function fixLesson(c, el, next, grades, showGrades, bind) {
   // Nothing generated yet (offline): just teach it. Still useful, never a riddle.
   if (!L) {
     el.innerHTML = `${teach()}${mistakeWhere(c)}<div class="next-bar"><button class="btn block" id="go">Compris</button></div>`;
-    $('#go', el).onclick = () => { st.review(c.id, 1); next(true); };
+    $('#go', el).onclick = () => { st.review(c.id, 1); next(true, { mode: 'teach' }); };
     return;
   }
   const learn = !c.reps;
@@ -1134,7 +1238,7 @@ function fixLesson(c, el, next, grades, showGrades, bind) {
       $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'mid'}"><b>${ok ? 'Oui !' : 'Pas tout à fait.'}</b><div class="row"><div class="natural" style="flex:1">${esc(g.before)}<b>${esc(c.fr)}</b>${esc(g.after)}</div>${speakBtn(full)}</div>${ok ? '<div class="small muted">La prochaine fois, tu le diras toi-même.</div>' : '<div class="small muted">On le revoit dans 10 minutes.</div>'}</div>`;
       speak(full); $('#nb', el).classList.remove('hidden');
     });
-    $('#nb button', el).onclick = () => { st.review(c.id, ok ? 2 : 0); next(ok); };
+    $('#nb button', el).onclick = () => { st.review(c.id, ok ? 2 : 0); next(ok, { mode: 'pick', q: full }); };
     return;
   }
   // Review: produce it from meaning.
@@ -1145,7 +1249,7 @@ function fixLesson(c, el, next, grades, showGrades, bind) {
     <button class="btn ghost small" id="hint" style="align-self:flex-start;padding-left:0">Un indice ?</button>
     <textarea id="ans" placeholder="En français… (même approximatif)" style="min-height:70px" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
     <div id="fb"></div>
-    <div class="next-bar" id="reveal"><button class="btn block">Vérifier</button></div>${grades}`;
+    <div class="next-bar" id="reveal"><button class="btn block">Vérifier</button></div>`;
   $('#hint', el).onclick = e => { e.target.outerHTML = `<div class="small" style="margin:0 0 8px;color:var(--ink-soft)">💡 « ${esc(L.meant)} » → ${esc(L.rule)}</div>`; };
   const check = () => {
     const a = $('#ans', el).value.trim();
@@ -1156,10 +1260,14 @@ function fixLesson(c, el, next, grades, showGrades, bind) {
     $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'mid'}"><b>${ok ? 'Bien vu !' : a ? 'Presque. La clé :' : 'La réponse :'}</b>
       <div class="row"><div class="natural" style="flex:1">${shown}</div>${speakBtn(s.fr)}</div>
       ${!ok && a ? `<div class="small muted">Toi : ${esc(a)}</div>` : ''}<div class="small">${esc(c.fr)} : ${esc(L.rule)}</div></div>`;
-    $('#reveal', el).classList.add('hidden'); $('#hint', el)?.remove(); showGrades(ok ? 2 : 0); speak(s.fr);
+    $('#reveal', el).classList.add('hidden'); $('#hint', el)?.remove(); speak(s.fr);
+    let final = ok ? 2 : 0;
+    $('#fb', el).insertAdjacentHTML('beforeend', `${ok ? '' : '<button class="linkish small" id="iwasright">J\'avais bon, compte-le juste</button>'}<div class="next-bar"><button class="btn block" id="nx">Suivant</button></div>`);
+    const ov = $('#iwasright', el); if (ov) ov.onclick = () => { final = 2; ov.outerHTML = '<div class="small">Compté juste ✓</div>'; };
+    $('#nx', el).onclick = () => { st.review(c.id, final); next(final >= 2, { mode: 'say', grade: final, q: s.en, a, override: final !== (ok ? 2 : 0) || undefined }); };
   };
   $('#reveal button', el).onclick = check;
-  return bind();
+  $('#ans', el).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); check(); } };
 }
 const stageChip = c => c.kind === 'fix' ? '<span class="stage fix">erreur</span>' : c.stage === 'prod' ? '<span class="stage prod">à dire</span>' : '<span class="stage recog">à reconnaître</span>';
 function viewPack(which) {
@@ -1305,10 +1413,13 @@ function viewBilan() {
   for (let k = 0; k < 4; k++) steps.push({ kind: 'listen', k });
   const vocabPool = shuffle(ALL_VOCAB.filter(v => v.reg <= 4));
   vocabPool.slice(0, 5).forEach(v => steps.push({ kind: 'vocab', v }));
+  // Your own words: things you missed lately, else cards you've been learning (typed, English → French).
+  const mine = [...st.recentMisses(), ...shuffle(Object.values(S().cards).filter(c => c.kind !== 'fix' && c.reps))].filter((c, i, a) => a.findIndex(x => x.id === c.id) === i).slice(0, 4);
+  mine.forEach(c => steps.push({ kind: 'mine', c }));
   steps.push({ kind: 'read', r: reading });
   [1, 2, 3].forEach(l => steps.push({ kind: 'prod', item: pick(SAY.filter(x => x.lvl === l)) }));
   steps.push({ kind: 'free', prompt: pick(WRITE_PROMPTS) });
-  const R = { listen: [], vocab: [], read: { correct: 0, total: reading.quiz.length }, prod: [], free: null };
+  const R = { mine: [], listen: [], vocab: [], read: { correct: 0, total: reading.quiz.length }, prod: [], free: null };
   let i = 0, lvl = 2;
   const usedListen = new Set();
   const go = () => { i++; i < steps.length ? step() : grade(); };
@@ -1324,7 +1435,7 @@ function viewBilan() {
     if (s.kind === 'intro') {
       render(`${topBar('Le Bilan', '#/me')}
         <div class="card tint-ciel"><h2>Ton check-in de la semaine</h2><p>~8 minutes. Écoute, vocabulaire, lecture, et un peu d'écriture. Pas de stress : ça sert juste à adapter tes exercices.</p>
-        <ul class="small" style="padding-left:18px"><li>4 écoutes</li><li>5 expressions</li><li>1 petit texte</li><li>3 phrases à traduire + 1 à écrire</li></ul>
+        <ul class="small" style="padding-left:18px"><li>4 écoutes</li><li>5 expressions</li>${mine.length ? `<li>${mine.length} de tes propres mots</li>` : ''}<li>1 petit texte</li><li>3 phrases à traduire + 1 à écrire</li></ul>
         ${ai.hasKey() ? '' : '<p class="small"><b>Sans clé API</b>, seules les parties automatiques seront notées.</p>'}
         <button class="btn block" id="start">C'est parti</button></div>`, null);
       $('#start').onclick = () => { speak(' '); go(); };
@@ -1337,12 +1448,28 @@ function viewBilan() {
         ${mcq('', opts.map(o => o.en))}</div>`, null);
       $('#p').onclick = () => speak(x.fr); $('#ps').onclick = () => speak(x.fr, { rate: 0.65 });
       speak(x.fr, { auto: true });
-      bindMcq(opts.indexOf(x), ok => { R.listen.push({ lvl: x.lvl, ok }); lvl = Math.max(1, Math.min(3, lvl + (ok ? 1 : -1))); go(); });
+      bindMcq(opts.indexOf(x), ok => { R.listen.push({ lvl: x.lvl, ok }); st.logAnswer({ type: 'bilan', mode: 'listen', id: x.id, ok, q: x.fr }); lvl = Math.max(1, Math.min(3, lvl + (ok ? 1 : -1))); go(); });
     } else if (s.kind === 'vocab') {
       const v = s.v; const opts = shuffle([v, ...shuffle(ALL_VOCAB.filter(y => y.id !== v.id)).slice(0, 3)]);
       render(`${head()}<div class="card drill"><span class="chip beurre" style="align-self:flex-start">Vocabulaire</span>
         <div class="big-fr" style="margin:12px 0 4px">${esc(v.fr)}</div><p class="small muted">Ça veut dire…</p>${mcq('', opts.map(o => o.en))}</div>`, null);
-      bindMcq(opts.indexOf(v), ok => { R.vocab.push({ reg: v.reg, ok }); go(); });
+      bindMcq(opts.indexOf(v), ok => { R.vocab.push({ reg: v.reg, ok }); st.logAnswer({ type: 'bilan', mode: 'vocab', id: v.id, ok, q: v.fr }); go(); });
+    } else if (s.kind === 'mine') {
+      const c = s.c, isFix = c.kind === 'fix', en = isFix ? (c.lesson?.say.en || c.en) : c.en, target = isFix ? (c.lesson?.say.fr || c.fr) : c.fr;
+      render(`${head()}<div class="card drill"><span class="chip rose" style="align-self:flex-start">Tes mots</span>
+        <p class="small muted" style="margin:10px 0 0">Comment tu dis :</p><p class="big-en"><b>${esc(en)}</b></p>
+        <input id="a" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="En français…"><div id="fb"></div>
+        <div class="next-bar"><button class="btn block" id="n">Vérifier</button></div></div>`, null);
+      let done = false;
+      const fin = () => {
+        if (done) return go(); done = true;
+        const a = $('#a').value.trim(), g = isFix && c.lesson ? (squash(a).includes(squash(c.fr)) || similarity(target, a) >= 0.8 ? 2 : 0) : gradeTyped(c.fr, a);
+        R.mine.push({ fr: target, en, a, ok: g >= 1 });
+        st.logAnswer({ type: 'bilan', mode: 'mine', id: c.id, ok: g >= 1, q: en, a });
+        $('#fb').innerHTML = `<div class="feedback ${g === 2 ? 'good' : g ? 'mid' : 'bad'}"><b>${g === 2 ? 'Oui !' : g ? 'Presque.' : 'Pas encore.'}</b> ${esc(target)}</div>`;
+        $('#n').textContent = 'Suivant';
+      };
+      $('#n').onclick = fin; $('#a').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); fin(); } };
     } else if (s.kind === 'read') {
       const r = s.r; let qi = 0;
       const drawQ = () => {
@@ -1365,11 +1492,11 @@ function viewBilan() {
   const pct = arr => arr.length ? Math.round(arr.filter(x => x.ok).length / arr.length * 100) : 0;
   const grade = async () => {
     render(`${topBar('Le Bilan', '#/me')}${loading('Pote calcule ton niveau…')}`, null);
-    const objective = { listening: pct(R.listen), vocab: pct(R.vocab), comprehension: Math.round(R.read.correct / R.read.total * 100) };
+    const objective = { listening: pct(R.listen), vocab: pct([...R.vocab, ...R.mine]), comprehension: Math.round(R.read.correct / R.read.total * 100) };
     let b = { date: Date.now(), scores: { ...objective, production: null }, cefr: '—', summary: '', top: [], focus: [], items: [] };
     if (ai.hasKey()) {
       try {
-        const r = await gradeBilanPayload({ production: R.prod, free: R.free, listen: R.listen, vocab: R.vocab, read: R.read });
+        const r = await gradeBilanPayload({ production: R.prod, free: R.free, listen: R.listen, vocab: R.vocab, read: R.read, mine: R.mine });
         b = { date: Date.now(), ...r };
       } catch (e) {
         if (e.code === 'OFFLINE') {
@@ -1422,6 +1549,19 @@ function barChart(id, data, unit, fmt = v => Math.round(v)) {
   return `<div class="bars-v" id="${id}" role="img" aria-label="${data.map(d => `${lbl(d)}: ${fmt(d.v)} ${unit}`).join(', ')}">
     ${data.map((d, i) => `<button class="bv" data-tip="${esc(lbl(d))} · ${fmt(d.v)} ${unit}" aria-label="${esc(lbl(d))}: ${fmt(d.v)} ${unit}"><i style="height:${d.v ? Math.max(4, d.v / max * 100) : 0}%"></i>${i === data.length - 1 ? `<span class="lab">${fmt(d.v)}</span>` : ''}</button>`).join('')}
   </div><div class="tiny chart-cap" id="${id}-cap">cette semaine · ${fmt(data[data.length - 1].v)} ${unit}</div>`;
+}
+function answersCard() {
+  const a = st.answerStats(8);
+  if (!a.total) return `<div class="card"><b>Tes réponses</b><p class="small muted" style="margin:6px 0 0">Chaque réponse que tu donnes est notée ici, semaine après semaine. Fais une session pour commencer.</p></div>`;
+  const rows = Object.entries(a.thisWeek).sort((x, y) => y[1].n - x[1].n).map(([k, v]) => {
+    const p = Math.round(v.ok / v.n * 100), lw = a.lastWeek[k], lp = lw ? Math.round(lw.ok / lw.n * 100) : null;
+    return `<div class="arow"><div>${esc(MODE_FR[k] || k)}<small>${v.n} réponse${v.n > 1 ? 's' : ''}${lp == null ? '' : ` · ${p - lp >= 0 ? '+' : ''}${p - lp} pts vs sem. dernière`}</small></div><div class="bar"><i style="width:${p}%;background:${p >= 75 ? '#8EC29A' : p >= 50 ? '#E8B04B' : '#E88B97'}"></i></div><b>${p}%</b></div>`;
+  }).join('');
+  const max = Math.max(...a.weeks.map(w => w.n), 1);
+  return `<div class="card" id="answers"><div class="row between"><b>Tes réponses</b><span class="small muted">${a.total} au total</span></div>
+    <p class="small muted" style="margin:4px 0 10px">Bonnes réponses par semaine (hauteur = combien tu as répondu).</p>
+    <div class="weekbars">${a.weeks.map(w => `<div class="wb"><div class="col" style="height:${Math.max(6, Math.round(w.n / max * 70))}px;background:${w.pct == null ? 'var(--line)' : w.pct >= 75 ? '#8EC29A' : w.pct >= 50 ? '#E8B04B' : '#E88B97'}"></div><b>${w.pct == null ? '–' : w.pct + '%'}</b><span>${new Date(w.from).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</span></div>`).join('')}</div>
+    ${rows ? `<div class="small muted" style="margin:14px 0 6px">Cette semaine, par exercice :</div><div>${rows}</div>` : '<p class="small muted">Rien encore cette semaine.</p>'}</div>`;
 }
 function progressCard(s) {
   const mins = weekly(Object.entries(s.mins || {}).map(([d, v]) => [new Date(d + 'T12:00').getTime(), v]));
@@ -1506,6 +1646,7 @@ function viewMe() {
       : '<p class="small muted">Rien encore. Écris un brouillon et Pote commencera à repérer tes habitudes.</p>'}
     </div>
     ${progressCard(s)}
+    ${answersCard()}
     <div class="card"><div class="row between"><b>Mon deck</b><a href="#/pack/deck" class="small">Voir</a></div>
       ${(d => `<div class="grid2" style="margin-top:12px;gap:8px;grid-template-columns:repeat(3,1fr)">
         <div class="card flat tint-ciel" style="margin:0;padding:10px"><div class="tiny">À reconnaître</div><div class="big-fr">${d.recog}</div></div>
@@ -1687,11 +1828,21 @@ function statusBanners() {
   return out.join('');
 }
 
+// Weekly accuracy from the answer log, for the quiz grader and the Moi page.
+const MODE_FR = { 'card:cloze': 'phrases à compléter', 'card:convo': 'conversations', 'card:translate': 'traduire (écrit)', 'card:meaning': 'sens (choix)', lesson: 'leçons perso', bases: 'les bases', verb: 'verbes', say: 'comment on dit', listen: 'écoute', grammar: 'grammaire', speak: 'répète', new: 'nouveaux mots', bilan: 'quiz' };
+function answerSummary() {
+  const a = st.answerStats(6);
+  const wk = a.weeks.filter(w => w.n).map(w => `${new Date(w.from).toISOString().slice(5, 10)}: ${w.pct}% of ${w.n}`).join(', ');
+  const tw = Object.entries(a.thisWeek).map(([k, v]) => `${k} ${Math.round(v.ok / v.n * 100)}% (${v.n})`).join(', ');
+  return a.total ? `Weekly accuracy on practice answers: ${wk}. This week by exercise: ${tw || 'none'}.` : 'No practice answers logged yet.';
+}
 async function gradeBilanPayload(P) {
   const r = await ai.gradeBilan({
     listening: { correct: P.listen.filter(x => x.ok).length, total: P.listen.length, detail: P.listen.map(x => `lvl${x.lvl}:${x.ok ? '✓' : '✗'}`).join(' ') },
     vocab: { correct: P.vocab.filter(x => x.ok).length, total: P.vocab.length, detail: P.vocab.map(x => `${REGISTERS[x.reg].label}:${x.ok ? '✓' : '✗'}`).join(' ') },
     reading: P.read, production: P.production, free: P.free,
+    mine: (P.mine || []).map(x => `"${x.en}" → "${x.a || '(blank)'}" (target ${x.fr}) ${x.ok ? '✓' : '✗'}`),
+    history: answerSummary(),
   });
   st.logMistakes(r.items.filter(x => !x.ok && x.answer).map(x => ({ original: x.answer, fixed: x.better, why: '', tag: 'autre' })), 'bilan');
   return r;
@@ -1754,8 +1905,8 @@ function route() {
 st.migrateCards(byId); st.backfillContext();
 // Every card that didn't come from a curated list gets checked once by Pote (in the background,
 // in batches): junk is removed, weak cards rewritten, and mistake cards get a fill-the-blank sentence.
-const CURATED = new Set(['slang', 'kit']);
-const needsReview = c => !CURATED.has(c.src) && (!c.reviewed || (c.kind === 'fix' && !c.lesson && (c.reviewTries || 0) < 2));
+const CURATED = new Set(st.CURATED);
+const needsReview = c => (c.reviewTries || 0) < 2 && (CURATED.has(c.src) ? !c.drill : !c.reviewed || (c.kind === 'fix' ? !c.lesson : !c.drill));
 let reviewing = null;
 function reviewDeck(only) {
   if (reviewing) return reviewing;
@@ -1787,6 +1938,7 @@ const refreshHome = () => { if (!location.hash || location.hash === '#/') viewHo
 window.addEventListener('online', () => { refreshHome(); processQueue(); });
 window.addEventListener('offline', refreshHome);
 route();
+window.__poteBooted = true; try { sessionStorage.poteBootRetry = 0; } catch {}
 setTimeout(() => processQueue(), 1500);
 
 // Updates. iOS keeps a home-screen app paused in memory for days, so it rarely reloads by itself:

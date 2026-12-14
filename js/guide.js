@@ -13,7 +13,7 @@ export const GUIDE = `
     <li><b>Most days:</b> one or two <b>2–5 min</b> sessions (tap a notification, or the buttons on <i>Aujourd'hui</i>).</li>
     <li><b>2–3 times a week:</b> a <b>Brouillon</b> (journal entry). Even 2 sentences about your day.</li>
     <li><b>Once or twice a week:</b> a <b>conversation</b> or a <b>reading</b> when you've got 10–15 min.</li>
-    <li><b>Sunday-ish:</b> <b>Le Bilan</b>, the 8-minute check-in. It tunes everything else to your level.</li>
+    <li><b>Once a week:</b> <b>Le Bilan</b>, the 8-minute level quiz. It includes words you missed lately, and Pote asks for it on the home screen until it's done that week (Monday to Sunday).</li>
   </ul>
 </div>
 
@@ -21,13 +21,13 @@ export const GUIDE = `
   <h3>⏱️ Les sessions (2 · 5 · 10 min)</h3>
   <p>Each session starts with <b>what's about to slip</b> (your reviews), then tops up with something new. A 2-minute session is almost all review, with at most one new expression.</p>
   <ul class="guide-list">
-    <li><b>Nouveau</b>: a new expression. It goes into your deck either way. The only question is where it starts:
-      <i>Nouveau pour moi</i> = learn it from scratch; <i>Je connaissais</i> = skip ahead, Pote will just check you can <i>say</i> it in a couple of days. <i>Pas pour moi</i> (small link) removes it for good: use it rarely.</li>
-    <li><b>Tu te souviens ?</b> (niveau 1): you see the French, remember what it means.</li>
-    <li><b>À toi de le dire</b> (niveau 2): you see the English, you type it or say it in French. This is the part that fixes “forming thoughts is hard”. A word graduates here once you've recognised it for 4+ days.</li>
+    <li><b>Nouveau</b>: a new expression. <i>Je l'apprends</i> = you use it right away in a sentence; <i>Je la connais déjà</i> = prove it: type it from the English, and if you get it right it skips ahead. <i>Pas pour moi</i> (small link) removes it for good.</li>
+    <li><b>Every card is an exercise</b>, never “do you know this?”: <i>complete the sentence</i>, <i>complete the conversation</i>, or <i>translate</i>. Pote rotates them so you meet each word in different situations.</li>
+    <li><b>Tu te souviens ?</b> (niveau 1): you pick the right answer out of 3.</li>
+    <li><b>À toi de le dire</b> (niveau 2): you type it yourself. This is the part that fixes “forming thoughts is hard”. A word graduates here once you've got it right for 4+ days.</li>
     <li><b>Leçon perso</b>: every real mistake from your Brouillon, conversations or Bilan becomes a tiny lesson: what you meant, how French says it, two examples, then you pick it in a new sentence. Next time you say it yourself from English. Junk corrections are removed automatically (see Mon deck → Ménage du deck).</li>
   </ul>
-  <p class="small"><b>What the buttons do:</b> each one shows when you'll see the card again, e.g. <i>Raté · 10 min</i>, <i>Bien · 4 j</i>. Raté brings it back today; Dur, a bit sooner; Bien, on schedule; Facile, much later. When you type an answer, Pote outlines the button it suggests. Be honest: “Raté” is the algorithm doing its job, not failure.</p>
+  <p class="small"><b>Grading is automatic:</b> right = back on schedule, a small slip = back a bit sooner, wrong = back in 10 minutes. Accents, capitals and apostrophes don't count. If Pote marks you wrong but you were right (a synonym, say), tap <i>J'avais bon, compte-le juste</i>. Every answer is saved: see <b>Moi → Tes réponses</b> for your % right each week and per exercise.</p>
   <p>Also in the mix:</p>
   <ul class="guide-list">
     <li><b>Comment on dit ?</b>: an English situation, you answer in French. Approximate is fine, Pote grades it.</li>
@@ -116,7 +116,7 @@ export const GUIDE = `
   <h3>✈️ Hors ligne (plane mode)</h3>
   <p>Works with <b>no internet</b>:</p>
   <ul class="guide-list">
-    <li>All sessions: cards, new words, listening, grammar, fixing your mistakes (Comment on dit? shows the answer and you rate yourself)</li>
+    <li>All sessions: cards, new words, listening, grammar, fixing your mistakes (Comment on dit? compares your answer with the model answers)</li>
     <li>All readings (plus any stories you generated before), slang and gros mots packs, grammar cards</li>
     <li>The Bilan's listening, vocab and reading parts</li>
     <li>Writing <b>Brouillons</b>: they're saved and graded automatically when you land 🛬</li>

@@ -211,10 +211,10 @@ export async function gradeBilan(payload) {
 Production (English prompt → learner's French):
 ${payload.production.map((p, i) => `${i + 1}. "${p.prompt}" → "${p.answer || '(blank)'}"`).join('\n')}
 
-Free writing, prompt "${payload.free.prompt}":
+${payload.mine?.length ? `Their own deck words (English → French, typed):\n${payload.mine.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n` : ''}${payload.history ? `Practice history: ${payload.history}\n\n` : ''}Free writing, prompt "${payload.free.prompt}":
 """${payload.free.answer || '(blank)'}"""
 
-Score each area 0–100 (comprehension = reading; for listening and vocab, scale the raw score but weight harder items more). Give an overall CEFR estimate with +/- (e.g. "A2+"). summary: 2–3 sentences, chill friend tone, honest. top: the 3 most important recurring issues across production + free writing + the learner's mistake history, each with an example from their answers and the fix. focus: 3 concrete things to practise this week (short). items: one entry per production prompt plus the free writing (prompt, their answer, a better version, ok if broadly correct).` }],
+Score each area 0–100 (comprehension = reading; for listening and vocab, scale the raw score but weight harder items more). Give an overall CEFR estimate with +/- (e.g. "A2+"). Use the deck words and practice history to judge retention and trend (say in the summary whether they're improving vs previous weeks). summary: 2–3 sentences, chill friend tone, honest. top: the 3 most important recurring issues across production + free writing + the learner's mistake history, each with an example from their answers and the fix. focus: 3 concrete things to practise this week (short). items: one entry per production prompt plus the free writing (prompt, their answer, a better version, ok if broadly correct).` }],
   });
 }
 
@@ -289,12 +289,13 @@ export async function genDaily({ lvl, date, reuse = [], avoid = [] }) {
 // mistake card gets a fresh fill-the-blank sentence so it's practised in context.
 const REVIEW = obj({ items: arr(obj({ id: str, verdict: { type: 'string', enum: ['keep', 'fix', 'drop'] }, reason: str, ctx_ok: bool,
   fr: str, en: str, ex: str, exEn: str,
+  cloze_before: str, cloze_after: str, cloze_en: str, convo_a: str, convo_a_en: str, convo_before: str, convo_after: str, convo_en: str,
   meant: str, rule: str, ex1_fr: str, ex1_en: str, ex2_fr: str, ex2_en: str, gap_before: str, gap_after: str, gap_en: str, wrong1: str, wrong2: str, say_en: str, say_fr: str })) });
 const cut = (x, n) => String(x || '').replace(/\s+/g, ' ').slice(0, n);
 export async function reviewCards(list, others = []) {
   const line = c => c.kind === 'fix'
     ? `- id ${c.id} · MISTAKE card (from ${c.src}): wrote « ${cut(c.orig, 120)} » → correction « ${cut(c.fr, 120)} »${c.en ? ` · why: ${cut(c.en, 200)}` : ''}${c.ctx ? ` · their sentence: « ${cut(c.ctx, 200)} »` : ''}`
-    : `- id ${c.id} · WORD card (from ${c.src}): « ${cut(c.fr, 120)} » = ${cut(c.en, 120)}${c.ex ? ` · example « ${cut(c.ex, 140)} » (${cut(c.exEn, 140)})` : ''}`;
+    : `- id ${c.id} · WORD card (from ${c.src})${c.reviewed || c.keep || ['slang', 'kit'].includes(c.src) ? ' · LOCKED (verdict keep, only write the exercises)' : ''}: « ${cut(c.fr, 120)} » = ${cut(c.en, 120)}${c.ex ? ` · example « ${cut(c.ex, 140)} » (${cut(c.exEn, 140)})` : ''}`;
   const rest = others.length ? `\n\nOther cards already in the deck (for spotting duplicates only, don't return them): ${others.map(c => `« ${cut(c.fr, 60)} »`).join(', ')}` : '';
   return (await ask({ feat: 'exercices', effort: 'low', schema: REVIEW, max_tokens: 16000,
     messages: [{ role: 'user', content: `Review these flashcards from the learner's spaced-repetition deck. Every card should teach something real that they'll use when speaking or texting. Return one item per card, same id.
@@ -306,6 +307,11 @@ verdict:
 reason: 2–8 words in English saying why (shown to the learner, e.g. "your version was already correct", "same lesson as c'est pas grave", "clearer translation").
 ctx_ok: for a mistake card, false if "their sentence" doesn't actually contain what they wrote; true otherwise (and for word cards).
 fr, en: the final French and English for the card (mistake card: fr = correction, en = the one-line why). ex, exEn: the final example and its English for a word card, "" for mistake cards. On keep, repeat the card's current values.
+Word cards you keep or fix get two exercises (all "" for mistake cards and drops). The French that goes in the blank is exactly the card's fr (final form), so it can be checked:
+- cloze_before, cloze_after, cloze_en: a NEW short everyday sentence (6–14 words, modern spoken Paris French) with the card's fr in it; cloze_before + fr + cloze_after = the whole sentence; cloze_en = its natural English.
+- convo_a, convo_a_en: a short line someone says to the learner (+ English). convo_before, convo_after: the learner's natural reply around the fr (before + fr + after = the reply). convo_en: the reply in English. The situation must make the fr the obvious thing to say.
+If fr has alternatives ("a / b") or "…", use the first alternative without the "…".
+
 Mistake cards you keep or fix become a tiny lesson for a learner with almost no grammar (all "" for word cards and drops). Never ask them to "fix" their fragment; teach the thing, then let them use it:
 - meant: what they were trying to say, in plain English (e.g. "it was").
 - rule: one short English line that makes it click, contrasting with what they wrote when useful (e.g. "c'était = it was (c' + était). « cette » means this, « a » means has: same sound, different words.").

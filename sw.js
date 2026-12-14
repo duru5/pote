@@ -1,6 +1,6 @@
 // Offline cache + push notifications. Bump VERSION on every deploy.
-const VERSION = 'pote-v1.8.4';
-const CORE = ['./', 'index.html', 'styles.css?v=19', 'manifest.webmanifest', 'js/app.js?v=19', 'js/content.js', 'js/store.js', 'js/ai.js', 'js/speech.js', 'js/config.js', 'js/guide.js', 'js/gloss.js', 'js/verbs.js', 'js/dialogues.js', 'js/ecoute.js', 'js/notif.js', 'js/daily.js', 'js/wordhour.js', 'js/bases.js',
+const VERSION = 'pote-v1.9.0';
+const CORE = ['./', 'index.html', 'styles.css?v=20', 'manifest.webmanifest', 'js/app.js?v=20', 'js/content.js', 'js/store.js', 'js/ai.js', 'js/speech.js', 'js/config.js', 'js/guide.js', 'js/gloss.js', 'js/verbs.js', 'js/dialogues.js', 'js/ecoute.js', 'js/notif.js', 'js/daily.js', 'js/wordhour.js', 'js/bases.js',
   'vendor/anthropic-sdk.mjs', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -24,6 +24,9 @@ function networkFirst(req) {
       done(r);
     }, () => fromCache().then(r => done(r || Response.error())));
     setTimeout(() => fromCache().then(r => { if (r) done(r); }), 2500);
+    // Never leave a request hanging (a stuck request = a blank app): retry once, then give up.
+    setTimeout(() => { if (!settled) fetch(req.url, { cache: 'reload' }).then(done, () => done(Response.error())); }, 8000);
+    setTimeout(() => done(Response.error()), 20000);
   });
 }
 // Fonts: cache first (they never change).

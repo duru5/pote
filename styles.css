@@ -317,3 +317,18 @@ body.sheet-open main { padding-bottom: 200px; }
 .turn .fr { font-weight: 600; font-size: 16px; }
 .chip-x { border: 0; background: none; padding: 0 0 0 2px; font-size: 11px; color: inherit; opacity: .55; cursor: pointer; }
 .fix-ctx .blank { display: inline-block; min-width: 3.5em; border-bottom: 2px solid var(--framboise); color: transparent; }
+
+/* v1.9 exercises + progress */
+.convo-mini .bubble .tiny { color: var(--muted); margin-top: 4px; }
+.arow { display: grid; grid-template-columns: 1fr 1.2fr 44px; gap: 10px; align-items: center; margin: 8px 0; font-size: 14px; }
+.arow .bar { height: 10px; border-radius: 6px; background: var(--line); overflow: hidden; } .arow .bar i { display: block; height: 100%; border-radius: 6px; }
+.arow small { display: block; color: var(--muted); font-size: 11.5px; }
+.convo-mini { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 10px; }
+.convo-mini .bubble { padding: 10px 14px; border-radius: 18px; max-width: 88%; font-size: 17px; line-height: 1.35; }
+.convo-mini .bubble.them { background: var(--bleu-soft, #E6EEF9); align-self: flex-start; border-bottom-left-radius: 6px; }
+.convo-mini .bubble.me { background: var(--beurre, #F8EBC4); color: var(--ink); align-self: flex-end; border-bottom-right-radius: 6px; }
+.convo-mini .blank, .fix-ctx .blank { display: inline-block; min-width: 64px; border-bottom: 2px solid var(--framboise, #D0566B); }
+.weekbars { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; align-items: end; }
+.weekbars .wb { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; }
+.weekbars .col { width: 100%; border-radius: 6px 6px 3px 3px; }
+.weekbars b { font-size: 11px; } .weekbars span { color: var(--ink-soft, #7a7f8c); font-size: 10px; white-space: nowrap; }
