@@ -4,22 +4,22 @@
 const shorts = h => `https://www.youtube.com/@${h}/shorts`;
 
 export const SOURCES = [
-  { id: 'konbini', name: 'Konbini', h: 'konbini', lvl: 'B1', kind: 'natif', what: 'Celebrities and artists talking very casually',
-    listen: 'slang and fillers: "genre", "du coup", "trop", "grave", "ouf". Nobody here says "ne".' },
-  { id: 'fa', name: 'Français Authentique', h: 'francaisauthentique', lvl: 'A2–B1', kind: 'apprenants', what: 'One everyday expression per clip, explained in clear French',
-    listen: 'the expression of the clip. Write it below so you remember it.' },
-  { id: 'hugo', name: 'HugoDécrypte · Actus', h: 'Hugodecrypteactus', lvl: 'B1', kind: 'natif', what: "Today's news explained fast, for under-30s",
-    listen: 'the speed. Replay twice; notice how "il y a" becomes "y a" and "je suis" becomes "chuis".' },
-  { id: 'parisien', name: 'Le Parisien', h: 'LeParisien', lvl: 'B1', kind: 'natif', what: 'Paris life: métro, concerts, neighbourhoods, prices',
-    listen: 'Paris words: le Navigo, le périph, la banlieue, le RER. Real Parisians in the street.' },
-  { id: 'pierre', name: 'Français avec Pierre', h: 'Francaisavecpierre', lvl: 'A2', kind: 'apprenants', what: 'Short tips on vocabulary and grammar, slow and clear',
-    listen: 'whole sentences. You can follow almost everything here, so enjoy it.' },
-  { id: 'inter', name: 'France Inter', h: 'franceinter', lvl: 'B1–B2', kind: 'natif', what: 'Radio interviews: people telling stories',
-    listen: 'how people tell a story: "et là", "du coup", "bref", "en fait".' },
-  { id: 'brut', name: 'Brut', h: 'BrutFR', lvl: 'B1', kind: 'natif', what: 'Real-life stories with French subtitles burned in',
-    listen: 'read along with the subtitles, then replay without looking at them.' },
-  { id: 'tv5', name: 'TV5MONDE', h: 'TV5MONDE', lvl: 'A2–B1', kind: 'natif', what: 'People from all over the French-speaking world',
-    listen: 'the accents: Belgium, Québec, West Africa, Switzerland. Same language, different music.' },
+  { id: 'konbini', name: 'Konbini', h: 'konbini', lvl: 'B1', kind: 'natif', what: 'Celebridades y artistas hablando súper relajado',
+    listen: 'el argot y las muletillas: "genre", "du coup", "trop", "grave", "ouf". Aquí nadie dice "ne".' },
+  { id: 'fa', name: 'Français Authentique', h: 'francaisauthentique', lvl: 'A2–B1', kind: 'apprenants', what: 'Una expresión cotidiana por clip, explicada en francés claro',
+    listen: 'la expresión del clip. Escríbela abajo para que no se te olvide.' },
+  { id: 'hugo', name: 'HugoDécrypte · Actus', h: 'Hugodecrypteactus', lvl: 'B1', kind: 'natif', what: 'Las noticias del día explicadas rápido, para menores de 30',
+    listen: 'la velocidad. Repítelo dos veces; fíjate cómo "il y a" se vuelve "y a" y "je suis" se vuelve "chuis".' },
+  { id: 'parisien', name: 'Le Parisien', h: 'LeParisien', lvl: 'B1', kind: 'natif', what: 'La vida en París: métro, conciertos, barrios, precios',
+    listen: 'palabras de París: le Navigo, le périph, la banlieue, le RER. Parisinos de verdad en la calle.' },
+  { id: 'pierre', name: 'Français avec Pierre', h: 'Francaisavecpierre', lvl: 'A2', kind: 'apprenants', what: 'Tips cortos de vocabulario y gramática, despacio y claro',
+    listen: 'frases completas. Aquí puedes seguir casi todo, así que disfrútalo.' },
+  { id: 'inter', name: 'France Inter', h: 'franceinter', lvl: 'B1–B2', kind: 'natif', what: 'Entrevistas de radio: gente contando historias',
+    listen: 'cómo cuenta la gente una historia: "et là", "du coup", "bref", "en fait".' },
+  { id: 'brut', name: 'Brut', h: 'BrutFR', lvl: 'B1', kind: 'natif', what: 'Historias reales con subtítulos en francés incrustados',
+    listen: 'lee junto con los subtítulos y luego repítelo sin verlos.' },
+  { id: 'tv5', name: 'TV5MONDE', h: 'TV5MONDE', lvl: 'A2–B1', kind: 'natif', what: 'Gente de todo el mundo francófono',
+    listen: 'los acentos: Bélgica, Quebec, África Occidental, Suiza. Mismo idioma, distinta música.' },
 ];
 SOURCES.forEach(s => { s.url = shorts(s.h); });
 

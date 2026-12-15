@@ -62,7 +62,7 @@ export function addCard(item, src = 'slang', { known = false } = {}) {
   if (state.cards[item.id]) return false;
   if ((state.blocked || []).includes(item.id)) return false;
   update(s => {
-    s.cards[item.id] = { id: item.id, kind: 'vocab', fr: item.fr, en: item.en, ex: item.ex || '', exEn: item.exEn || '', note: item.note || '', reg: item.reg || 1, src,
+    s.cards[item.id] = { id: item.id, kind: 'vocab', fr: item.fr, en: item.en, ex: item.ex || '', exEn: item.exEn || '', note: item.note || '', reg: item.reg || 1, src, lang: 'es',
       stage: known ? 'prod' : 'recog', due: Date.now() + (known ? 2 * DAY : 6 * HOUR), ivl: 0, ease: 2.4, reps: 0, lapses: 0, added: Date.now() };
   });
   try { dispatchEvent(new Event('pote-cards')); } catch {}
@@ -124,7 +124,7 @@ export function deckStats() {
 function mistakeCard(s, m) {
   const id = 'm' + m.id;
   if (s.cards[id] || m.noCard) return;
-  s.cards[id] = { id, kind: 'fix', mistakeId: m.id, orig: m.original, ctx: m.context || '', fr: m.fixed, en: m.why || '', note: m.tag, reg: 1, src: m.source || 'mistake',
+  s.cards[id] = { id, kind: 'fix', mistakeId: m.id, orig: m.original, ctx: m.context || '', fr: m.fixed, en: m.why || '', note: m.tag, reg: 1, src: m.source || 'mistake', lang: m.lang,
     stage: 'prod', due: Date.now() + 20 * HOUR, ivl: 0, ease: 2.2, reps: 0, lapses: 0, added: Date.now() };
 }
 // The sentence a mistake came from, so a fix card never shows a lone word with no context.
@@ -142,7 +142,7 @@ export function logMistakes(list, source, text = '') {
       if (!m.original || !m.fixed || m.original.trim() === m.fixed.trim()) continue;
       const dup = s.mistakes.find(x => x.original.toLowerCase() === m.original.toLowerCase());
       if (dup) { dup.hits++; const c = s.cards['m' + dup.id]; if (c) { c.due = Math.min(c.due, Date.now() + DAY); } else mistakeCard(s, dup); continue; }
-      const nm = { id: uid(), date: Date.now(), original: m.original, fixed: m.fixed, why: m.why || '', tag: m.tag || 'autre', hits: 1, fixedCount: 0, source, context: findContext(m.original, text) };
+      const nm = { id: uid(), date: Date.now(), original: m.original, fixed: m.fixed, why: m.why || '', tag: m.tag || 'autre', hits: 1, fixedCount: 0, source, context: findContext(m.original, text), lang: 'es' };
       s.mistakes.unshift(nm);
       mistakeCard(s, nm);
     }
@@ -239,6 +239,8 @@ export function applyReview(cards, items) {
         } else card.reviewTries = (card.reviewTries || 0) + 1;
       }
       if (card.kind !== 'fix') {
+        const alt = [it.mean_wrong1, it.mean_wrong2].filter(x => x && x.trim() && x.trim() !== card.en);
+        if (alt.length === 2) card.alt = alt;
         if (it.cloze_en && (it.cloze_before || it.cloze_after) && it.convo_a && it.convo_en) {
           card.drill = { cloze: { before: it.cloze_before, after: it.cloze_after, en: it.cloze_en },
             convo: { a: it.convo_a, aEn: it.convo_a_en, before: it.convo_before, after: it.convo_after, en: it.convo_en } };
@@ -270,6 +272,41 @@ export function revertChange(id) {
     const { prev } = s.cleanup.changed[k], card = s.cards[id];
     if (card) Object.assign(card, prev, { keep: true });
     s.cleanup.changed.splice(k, 1);
+  });
+}
+// ---- v2.0: Spanish is the base language. Old cards (English translations) are moved over once:
+// cards from the built-in lists are refreshed from them right away (offline); the rest go to Pote in batches.
+export const needsSpanish = c => c.lang !== 'es' && (c.esTries || 0) < 3;
+export function refreshFromContent(lookup) {
+  update(s => {
+    for (const c of Object.values(s.cards)) {
+      if (c.lang === 'es' || c.kind === 'fix') continue;
+      const it = lookup(c.id); if (!it || it.fr !== c.fr) continue;
+      c.en = it.en; if (it.exEn && c.ex === it.ex) c.exEn = it.exEn; if (it.note) c.note = it.note;
+      c.enDone = true; // translations done; still wants near-miss wrong answers and Spanish exercises
+    }
+  });
+}
+export function applySpanish(cards, items) {
+  update(s => {
+    for (const c of cards) {
+      const card = s.cards[c.id]; if (!card) continue;
+      const it = items.find(x => x.id === c.id);
+      if (!it || !it.en) { card.esTries = (card.esTries || 0) + 1; continue; }
+      card.en = it.en; if (card.exEn && it.exEn) card.exEn = it.exEn;
+      const d = card.drill;
+      if (d?.cloze && it.cloze_en) d.cloze.en = it.cloze_en;
+      if (d?.convo) { if (it.convo_a_en) d.convo.aEn = it.convo_a_en; if (it.convo_en) d.convo.en = it.convo_en; }
+      const l = card.lesson;
+      if (l) {
+        if (it.meant) l.meant = it.meant; if (it.rule) l.rule = it.rule;
+        if (l.ex?.[0] && it.ex1_en) l.ex[0][1] = it.ex1_en; if (l.ex?.[1] && it.ex2_en) l.ex[1][1] = it.ex2_en;
+        if (l.gap && it.gap_en) l.gap.en = it.gap_en; if (l.say && it.say_en) l.say.en = it.say_en;
+      }
+      const alt = [it.mean_wrong1, it.mean_wrong2].filter(x => x && x.trim() && x.trim() !== card.en);
+      if (alt.length === 2) card.alt = alt;
+      card.lang = 'es'; delete card.enDone; delete card.esTries;
+    }
   });
 }
 export function topTags(n = 5) {

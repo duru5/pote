@@ -42,7 +42,7 @@ async function getClient() {
     catch (e) { throw new Error(`Impossible de charger le module Claude (${e.message}). Recharge l'app.`); }
   }
   if (!client || clientKey !== key) {
-    client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 2 });
+    client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 1, timeout: 120000 });
     clientKey = key;
   }
   return client;
@@ -55,13 +55,15 @@ function persona() {
   const lastBilan = S().bilans[0];
   return `You are "Pote", a chill Parisian friend in your late 20s who helps the learner speak modern, real-life French.
 
-Voice: warm, casual, a little teasing (never mean). You tutoie. Explanations are in English (short, plain), French examples are modern spoken Paris French. Celebrate wins briefly. No lectures, no grammar jargon unless it helps; when you do use a grammar term, explain it in one plain phrase.
+Voice: warm, casual, a little teasing (never mean). You tutoie. Explanations are in Spanish (short, plain, natural Latin American Spanish), French examples are modern spoken Paris French. Celebrate wins briefly. No lectures, no grammar jargon unless it helps; when you do use a grammar term, explain it in one plain phrase.
 
 Teach real French as people speak it in 2026: dropped "ne", "on" for "nous", fillers (du coup, en fait, genre), current slang, verlan, anglicismes, and swear words when natural. Always be honest about register (courant / familier / argot / vulgaire) so the learner knows when something is fine to say. Flag slang that sounds dated or try-hard.
 
+LANGUAGE RULE: the app's base language is SPANISH. Every translation, explanation, note, "why", summary, tip and question you write for the learner is in Spanish, never English. Some JSON fields are named "en" or "*_en" for historical reasons: they hold the SPANISH translation.
+
 Learner profile:
-- Native English speaker who also speaks Spanish. Use Spanish as a bridge when it really helps (cognates, same structures, false friends), not every time.
-- When a French phrase is built in a way that sounds odd translated word for word (e.g. "direction le sud", "il y a deux jours", "ça fait longtemps"), don't just translate it: say how a native would say the same thing in English AND in Spanish ("headed south" / "rumbo al sur"), whichever is closer first, and name the French pattern in a few words so the learner can reuse it.
+- Speaks English and Spanish; chose Spanish as the base language to keep practising it too, and because French and Spanish share structures, sayings and cognates. Point out those bridges (and false friends) when they help.
+- When a French phrase is built in a way that sounds odd translated word for word (e.g. "direction le sud", "il y a deux jours", "ça fait longtemps"), don't just translate it: say how a native would say the same thing in Spanish ("rumbo al sur") and name the French pattern in a few words so the learner can reuse it.
 - Comprehension is ahead of production: understands ~20% of everyday conversation; forming sentences is the hardest part; grammar knowledge is near zero.
 - Goal: hold casual conversations in modern Paris French. Learns in 2–10 minute bursts.
 ${st.name ? `- Name: ${st.name}.` : ''}${st.about ? `\n- About them (use for relevant examples): ${st.about}` : ''}
@@ -70,7 +72,8 @@ ${st.name ? `- Name: ${st.name}.` : ''}${st.about ? `\n- About them (use for rel
 ${lastBilan ? `- Last weekly check-in: ${lastBilan.cefr}; focus areas: ${(lastBilan.focus || []).join('; ')}.` : ''}`;
 }
 
-async function ask({ system, messages, schema, effort = 'low', max_tokens = 8000, fast = false, feat }) {
+// timeout: no call may hang forever (a plane's wifi with no internet, a dropped connection). Default 2 min, one retry.
+async function ask({ system, messages, schema, effort = 'low', max_tokens = 8000, fast = false, feat, timeout = 120000 }) {
   const c = await getClient();
   const body = {
     model: fast ? FAST : MODEL, max_tokens,
@@ -82,7 +85,7 @@ async function ask({ system, messages, schema, effort = 'low', max_tokens = 8000
   };
   let res;
   try {
-    res = await c.beta.messages.create(body);
+    res = await c.beta.messages.create(body, { timeout, maxRetries: 1 });
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
       const workedBefore = !!S().flags?.keyOk;
@@ -145,13 +148,13 @@ export async function gradeJournal(text, mode) {
 """${text}"""
 
 Do this:
-1. intent: one sentence in English of what they were trying to say.
+1. intent: one sentence in Spanish of what they were trying to say.
 2. score: 0–100 for how well the French they attempted works (ignore the parts in English/Spanish when scoring accuracy, but reward attempting French). level: CEFR estimate for this entry (e.g. "A2").
 3. versions: the whole entry rewritten in French three ways: correct (grammatically correct, neutral), natural (how a Parisian in their 20s would actually say it out loud), texto (how they'd text it, abbreviations and all).
-4. corrections: the 3–8 most useful fixes, each with the learner's original fragment, the fixed fragment, a one-line why in English, and a tag. Include English/Spanish fragments too: original = the non-French bit, fixed = how to say it, tag = "vocabulaire" (or "espagnolisme" if it's a Spanish word or structure).
-5. vocab: 2–5 new words or expressions worth keeping from your versions (prefer high-frequency spoken stuff and slang), with a short note on register or usage.
-6. think: ${think ? '3 guiding questions in English that would help them find the natural version themselves (Socratic, not giving the answer away). Order them easiest first.' : 'an empty array.'}
-7. pote: 1–2 sentences as their chill friend: react to what they said (the content, not just the grammar), plus one encouraging or teasing line. Mostly English, a bit of French.` }],
+4. corrections: the 3–8 most useful fixes, each with the learner's original fragment, the fixed fragment, a one-line why in Spanish, and a tag. Include English/Spanish fragments too: original = the non-French bit, fixed = how to say it, tag = "vocabulaire" (or "espagnolisme" if it's a Spanish word or structure).
+5. vocab: 2–5 new words or expressions worth keeping from your versions (prefer high-frequency spoken stuff and slang), en = Spanish meaning, with a short note (Spanish) on register or usage.
+6. think: ${think ? '3 guiding questions in Spanish that would help them find the natural version themselves (Socratic, not giving the answer away). Order them easiest first.' : 'an empty array.'}
+7. pote: 1–2 sentences as their chill friend: react to what they said (the content, not just the grammar), plus one encouraging or teasing line. Mostly Spanish, a bit of French.` }],
   });
 }
 
@@ -164,7 +167,7 @@ export async function checkAnswer(prompt, answer, models = []) {
 ${models.length ? `Reference answers: ${models.join(' | ')}` : ''}
 Their answer: "${answer}"
 
-Grade it. verdict: parfait (natural and correct; small accent slips are fine), presque (understandable with errors or stiff), pas_encore (wrong meaning or mostly not French). score 0–100. better: their answer minimally corrected. natural: how a Parisian would say it. why: one or two short lines in English, chill tone. corrections: only real errors in the learner's own words (each fix keeps their meaning; never "you should have said something else", never style preferences when their French was already correct, never accent-only slips). Empty if the answer was fine or wasn't a real attempt ("idk", English).` }],
+Grade it. verdict: parfait (natural and correct; small accent slips are fine), presque (understandable with errors or stiff), pas_encore (wrong meaning or mostly not French). score 0–100. better: their answer minimally corrected. natural: how a Parisian would say it. why: one or two short lines in Spanish, chill tone. corrections: only real errors in the learner's own words (each fix keeps their meaning; never "you should have said something else", never style preferences when their French was already correct, never accent-only slips). Empty if the answer was fine or wasn't a real attempt ("idk", "no sé", English, Spanish).` }],
   });
 }
 
@@ -176,7 +179,7 @@ export async function convoTurn(sc, turns) {
 ROLE-PLAY. You are playing: ${sc.role}
 Scene: ${sc.title}: ${sc.sub}. The learner's goal: ${sc.goal}
 Stay in character in French. Keep replies short (1–3 sentences) and spoken, at a level the learner can follow (around A2–B1), with natural fillers and a little slang where it fits the character. Ask questions so the conversation keeps going. If the learner writes in English or Spanish, react naturally in French (like a patient friend would) and keep going.
-For each turn return: reply (in character, French), reply_en (English translation), correction (about the learner's LAST message only: needed=false if it was fine or it was not an attempt at French; otherwise the single most useful fix), suggestions (2 short things the learner could say next, in simple French).`;
+For each turn return: reply (in character, French), reply_en (its Spanish translation), correction (about the learner's LAST message only: needed=false if it was fine or it was not an attempt at French; otherwise the single most useful fix, why in Spanish), suggestions (2 short things the learner could say next, in simple French).`;
   const messages = turns.map(t => ({ role: t.who === 'me' ? 'user' : 'assistant', content: t.text }));
   if (!messages.length || messages[0].role !== 'user') messages.unshift({ role: 'user', content: '(The scene starts. Say your opening line.)' });
   return ask({ feat: 'discuter', system, schema: CONVO, messages, fast: true });
@@ -188,7 +191,7 @@ export async function convoDebrief(sc, turns) {
   const log = turns.map(t => `${t.who === 'me' ? 'LEARNER' : 'CHARACTER'}: ${t.text}`).join('\n');
   return ask({ feat: 'discuter', 
     effort: 'medium', schema: DEBRIEF,
-    messages: [{ role: 'user', content: `Debrief this role-play ("${sc.title}", goal: ${sc.goal}).\n\n${log}\n\nsummary: 2 sentences, chill friend tone, English. went_well: 2–3 specific things. work_on: the 3–5 most useful corrections from the learner's lines. phrases: 3–5 natural phrases from this scene they should steal. score 0–100 for how well they reached the goal.` }],
+    messages: [{ role: 'user', content: `Debrief this role-play ("${sc.title}", goal: ${sc.goal}).\n\n${log}\n\nsummary: 2 sentences, chill friend tone, Spanish. went_well: 2–3 specific things (Spanish). work_on: the 3–5 most useful corrections from the learner's lines. phrases: 3–5 natural phrases from this scene they should steal (en = Spanish meaning, note in Spanish). score 0–100 for how well they reached the goal.` }],
   });
 }
 
@@ -201,20 +204,20 @@ const BILAN = obj({
 });
 
 export async function gradeBilan(payload) {
-  return ask({ feat: 'bilan', 
+  return ask({ feat: 'bilan', timeout: 150000,
     effort: 'medium', schema: BILAN,
     messages: [{ role: 'user', content: `Weekly check-in ("Le Bilan"). Objective parts already scored on the phone:
 - Listening: ${payload.listening.correct}/${payload.listening.total} (by difficulty: ${payload.listening.detail})
 - Vocab & slang: ${payload.vocab.correct}/${payload.vocab.total} (${payload.vocab.detail})
 - Reading comprehension: ${payload.reading.correct}/${payload.reading.total}
 
-Production (English prompt → learner's French):
+Production (Spanish prompt → learner's French):
 ${payload.production.map((p, i) => `${i + 1}. "${p.prompt}" → "${p.answer || '(blank)'}"`).join('\n')}
 
-${payload.mine?.length ? `Their own deck words (English → French, typed):\n${payload.mine.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n` : ''}${payload.history ? `Practice history: ${payload.history}\n\n` : ''}Free writing, prompt "${payload.free.prompt}":
+${payload.mine?.length ? `Their own deck words (Spanish → French, typed):\n${payload.mine.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\n` : ''}${payload.history ? `Practice history: ${payload.history}\n\n` : ''}Free writing, prompt "${payload.free.prompt}":
 """${payload.free.answer || '(blank)'}"""
 
-Score each area 0–100 (comprehension = reading; for listening and vocab, scale the raw score but weight harder items more). Give an overall CEFR estimate with +/- (e.g. "A2+"). Use the deck words and practice history to judge retention and trend (say in the summary whether they're improving vs previous weeks). summary: 2–3 sentences, chill friend tone, honest. top: the 3 most important recurring issues across production + free writing + the learner's mistake history, each with an example from their answers and the fix. focus: 3 concrete things to practise this week (short). items: one entry per production prompt plus the free writing (prompt, their answer, a better version, ok if broadly correct).` }],
+Score each area 0–100 (comprehension = reading; for listening and vocab, scale the raw score but weight harder items more). Give an overall CEFR estimate with +/- (e.g. "A2+"). Use the deck words and practice history to judge retention and trend (say in the summary whether they're improving vs previous weeks). summary: 2–3 sentences in Spanish, chill friend tone, honest. top: the 3 most important recurring issues across production + free writing + the learner's mistake history, each with an example from their answers and the fix (issue in Spanish). focus: 3 concrete things to practise this week (short, Spanish). items: one entry per production prompt plus the free writing (prompt, their answer, a better version, ok if broadly correct).` }],
   });
 }
 
@@ -228,7 +231,7 @@ const STORY = obj({
 export async function genStory(theme, lvl) {
   return ask({ feat: 'lectures', 
     effort: 'medium', schema: STORY, max_tokens: 12000,
-    messages: [{ role: 'user', content: `Write a short, fun reading for the learner, set in present-day Paris${theme ? `, theme: ${theme}` : ''}. Level ${lvl || 'A2–B1'}. 3–5 short paragraphs of natural modern French with some dialogue, a bit of current slang, maybe a joke. Each paragraph with an English translation. gloss: 8–12 [french word as it appears in the text, English meaning] pairs. quiz: 3 multiple-choice comprehension questions in English with 3 options each and a = index of the correct one. sub: one-line English teaser. lvl: CEFR.` }],
+    messages: [{ role: 'user', content: `Write a short, fun reading for the learner, set in present-day Paris${theme ? `, theme: ${theme}` : ''}. Level ${lvl || 'A2–B1'}. 3–5 short paragraphs of natural modern French with some dialogue, a bit of current slang, maybe a joke. Each paragraph with a Spanish translation (field en). gloss: 8–12 [french word as it appears in the text, Spanish meaning] pairs. quiz: 3 multiple-choice comprehension questions in Spanish with 3 options each and a = index of the correct one; the wrong options must be plausible (same length and style as the right one, mentioning things from the story) so only someone who understood the French can pick right. sub: one-line Spanish teaser. lvl: CEFR.` }],
   });
 }
 
@@ -243,18 +246,18 @@ export async function genKit(situation, when, lvl) {
   return ask({ feat: 'kits', 
     effort: 'medium', schema: KIT, max_tokens: 12000,
     messages: [{ role: 'user', content: `Build a "situation kit" so the learner is ready for this real upcoming moment: "${situation}"${when ? ` (when: ${when})` : ''}. Their level: ${lvl || 'A2'}. Modern spoken Paris French.
-title: short French title. intro: one chill English sentence about the vibe of this situation.
-phrases: 10 phrases they will most likely NEED to say, natural spoken French (not textbook), each with English, a short usage note, and reg (1 courant, 2 familier, 3 argot; no vulgar).
-questions: 5 questions people will probably ASK them in French, each with English, plus a simple model answer they could give (French + English), adapted to what you know about them.
-tips: 3 short cultural or practical tips in English (bise or not, tu or vous, timing, what to bring…).
-scenario: a role-play to rehearse it: title (French), sub (English, one line), role (who you play, in French, with personality and tu/vous), goal (English), opener (the character's first line in French).` }],
+title: short French title. intro: one chill Spanish sentence about the vibe of this situation.
+phrases: 10 phrases they will most likely NEED to say, natural spoken French (not textbook), each with its Spanish meaning (field en), a short usage note in Spanish, and reg (1 courant, 2 familier, 3 argot; no vulgar).
+questions: 5 questions people will probably ASK them in French, each with Spanish (field en), plus a simple model answer they could give (French + Spanish in answer_en), adapted to what you know about them.
+tips: 3 short cultural or practical tips in Spanish (bise or not, tu or vous, timing, what to bring…).
+scenario: a role-play to rehearse it: title (French), sub (Spanish, one line), role (who you play, in French, with personality and tu/vous), goal (Spanish), opener (the character's first line in French).` }],
   });
 }
 
 export async function askPote(question) {
   return ask({ feat: 'questions', 
     effort: 'low', max_tokens: 4000, fast: true,
-    messages: [{ role: 'user', content: `${question}\n\n(Answer as Pote: short and practical, examples in natural spoken French with English, register labels on any slang. Plain text, no markdown headers; you may use short lines.)` }],
+    messages: [{ role: 'user', content: `${question}\n\n(Answer as Pote: short and practical, explanations in Spanish, examples in natural spoken French with their Spanish meaning, register labels on any slang. Plain text, no markdown headers; you may use short lines.)` }],
   });
 }
 
@@ -278,11 +281,30 @@ export async function genDaily({ lvl, date, reuse = [], avoid = [] }) {
   return ask({ feat: 'histoire', fast: true, effort: 'low', schema: DAILY, max_tokens: 6000,
     messages: [{ role: 'user', content: `Write today's "histoire du jour": a tiny story that reads in about a minute, like a 60-second video. Topic: ${topic}. Level: ${lvl || 'A2'} (stretch slightly above it).
 - 6–9 short sentences, 80–130 words in total, modern spoken Paris French (dropped "ne", "on", a little slang, at most one dialogue line or two). Give it a small twist or punchline at the end.${reuse.length ? `\n- Naturally reuse a few of these words the learner is studying: ${reuse.join(', ')}.` : ''}${avoid.length ? `\n- Don't repeat these recent titles: ${avoid.join(' / ')}.` : ''}
-- title: short French title. title_en: its English.
-- sentences: each with its English translation.
-- words: a glossary of EVERY word or expression a ${lvl || 'A2'} learner might not know, at least 25 entries. text = exactly as it appears in the sentence (same spelling, case and apostrophes, so it can be found in the text). fr = dictionary form to learn (infinitive for verbs, "le/la" + noun, the whole idiom for expressions). Multi-word expressions are one entry (e.g. "en avoir marre", "du coup"). en = short English meaning in this context. reg: 1 courant, 2 familier, 3 argot. note: very short usage note or "".
-- phrases: the 2–5 spots in the story that a learner would understand but could never produce, because the French is put together differently from English and Spanish (word-for-word it sounds unnatural). Example: "direction le sud" → literal "direction the south", en "headed south", es "rumbo al sur", how "French uses direction + place with no preposition, like a road sign: direction la plage, direction Paris". text = exactly as it appears in the story (same spelling, case, apostrophes). literal = word-for-word English. en / es = what a native speaker of each would actually say. how = one short line naming the French pattern so it can be reused. Skip phrases that translate naturally.` }],
+- title: short French title. title_en: its Spanish translation.
+- sentences: each with its Spanish translation (field en).
+- words: a glossary of EVERY word or expression a ${lvl || 'A2'} learner might not know, at least 25 entries. text = exactly as it appears in the sentence (same spelling, case and apostrophes, so it can be found in the text). fr = dictionary form to learn (infinitive for verbs, "le/la" + noun, the whole idiom for expressions). Multi-word expressions are one entry (e.g. "en avoir marre", "du coup"). en = short Spanish meaning in this context. reg: 1 courant, 2 familier, 3 argot. note: very short usage note in Spanish or "".
+- phrases: the 2–5 spots in the story that a learner would understand but could never produce, because the French is put together differently from Spanish (word-for-word it sounds unnatural). Example: "direction le sud" → literal "dirección el sur", es "rumbo al sur", en "rumbo al sur", how "El francés usa direction + lugar sin preposición, como un letrero: direction la plage, direction Paris". text = exactly as it appears in the story (same spelling, case, apostrophes). literal = word-for-word Spanish. es = what a native Spanish speaker would actually say; en = the same Spanish (legacy field). how = one short line in Spanish naming the French pattern so it can be reused. Skip phrases that translate naturally.` }],
   });
+}
+// Wrong answers for the meaning quiz: near misses you can only rule out by knowing the actual French words.
+const NEAR = `two WRONG Spanish translations that someone who only half-understands the French would find believable. Same length, same structure and same topic as the right Spanish, so length or one familiar word gives nothing away; change one or two key details that the French words decide (a different verb or noun, who does it, when, a number, yes/no, a word that looks or sounds alike in French, e.g. « poisson »/« poison », « bon plan »/« bon plat »). Each must be clearly wrong for this French, never a valid paraphrase.`;
+// One-time move of the deck to Spanish: every card's translations, plus near-miss wrong answers for the meaning quiz.
+const ES_CARDS = obj({ items: arr(obj({ id: str, en: str, exEn: str, cloze_en: str, convo_a_en: str, convo_en: str, meant: str, rule: str, ex1_en: str, ex2_en: str, gap_en: str, say_en: str, mean_wrong1: str, mean_wrong2: str })) });
+export async function cardsToSpanish(list) {
+  const L = c => {
+    const d = c.drill || {}, l = c.lesson || {};
+    const f = { fr: c.fr, en: c.en, ex: c.ex, exEn: c.exEn, cloze_en: d.cloze?.en, convo_a: d.convo?.a, convo_a_en: d.convo?.aEn, convo_en: d.convo?.en,
+      meant: l.meant, rule: l.rule, ex1_en: l.ex?.[0]?.[1], ex2_en: l.ex?.[1]?.[1], gap_en: l.gap?.en, say_en: l.say?.en, say_fr: l.say?.fr };
+    return `- id ${c.id} · ${c.kind === 'fix' ? 'MISTAKE' : 'WORD'} card · ${Object.entries(f).filter(([, v]) => v).map(([k, v]) => `${k}: ${cut(v, 200)}`).join(' · ')}`;
+  };
+  return (await ask({ feat: 'exercices', fast: true, effort: 'low', schema: ES_CARDS, max_tokens: 12000, timeout: 180000,
+    messages: [{ role: 'user', content: `The learner's flashcards are moving from English to Spanish as the base language. For each card return the same id and, in natural Latin American Spanish (what a native would say, not word for word; keep register: slang stays slangy), the Spanish for each English field it has: en, exEn, cloze_en, convo_a_en, convo_en, meant, rule, ex1_en, ex2_en, gap_en, say_en. A field the card doesn't have = "". If a field is already Spanish, return it as is. Keep any French inside rule/en exactly as is.
+For WORD cards also write mean_wrong1, mean_wrong2: ${NEAR} For MISTAKE cards mean_wrong1 = mean_wrong2 = "".
+
+Cards:
+${list.map(L).join('\n')}` }],
+  })).items;
 }
 // Deck review: every card the learner didn't pick from a curated list is checked once.
 // Junk goes (with a reason they can see and undo), weak cards get rewritten, and every
@@ -290,35 +312,37 @@ export async function genDaily({ lvl, date, reuse = [], avoid = [] }) {
 const REVIEW = obj({ items: arr(obj({ id: str, verdict: { type: 'string', enum: ['keep', 'fix', 'drop'] }, reason: str, ctx_ok: bool,
   fr: str, en: str, ex: str, exEn: str,
   cloze_before: str, cloze_after: str, cloze_en: str, convo_a: str, convo_a_en: str, convo_before: str, convo_after: str, convo_en: str,
-  meant: str, rule: str, ex1_fr: str, ex1_en: str, ex2_fr: str, ex2_en: str, gap_before: str, gap_after: str, gap_en: str, wrong1: str, wrong2: str, say_en: str, say_fr: str })) });
+  meant: str, rule: str, ex1_fr: str, ex1_en: str, ex2_fr: str, ex2_en: str, gap_before: str, gap_after: str, gap_en: str, wrong1: str, wrong2: str, say_en: str, say_fr: str, mean_wrong1: str, mean_wrong2: str })) });
 const cut = (x, n) => String(x || '').replace(/\s+/g, ' ').slice(0, n);
 export async function reviewCards(list, others = []) {
   const line = c => c.kind === 'fix'
     ? `- id ${c.id} · MISTAKE card (from ${c.src}): wrote « ${cut(c.orig, 120)} » → correction « ${cut(c.fr, 120)} »${c.en ? ` · why: ${cut(c.en, 200)}` : ''}${c.ctx ? ` · their sentence: « ${cut(c.ctx, 200)} »` : ''}`
     : `- id ${c.id} · WORD card (from ${c.src})${c.reviewed || c.keep || ['slang', 'kit'].includes(c.src) ? ' · LOCKED (verdict keep, only write the exercises)' : ''}: « ${cut(c.fr, 120)} » = ${cut(c.en, 120)}${c.ex ? ` · example « ${cut(c.ex, 140)} » (${cut(c.exEn, 140)})` : ''}`;
   const rest = others.length ? `\n\nOther cards already in the deck (for spotting duplicates only, don't return them): ${others.map(c => `« ${cut(c.fr, 60)} »`).join(', ')}` : '';
-  return (await ask({ feat: 'exercices', effort: 'low', schema: REVIEW, max_tokens: 16000,
+  return (await ask({ feat: 'exercices', effort: 'low', schema: REVIEW, max_tokens: 16000, timeout: 240000,
     messages: [{ role: 'user', content: `Review these flashcards from the learner's spaced-repetition deck. Every card should teach something real that they'll use when speaking or texting. Return one item per card, same id.
 
 verdict:
 - drop when the card is junk: the learner's original was already fine French and the "correction" is only another way to say it; the correction changes the meaning or answers a different question; only an accent or capital is missing (the app already accepts those); it's a name, a typo of a non-word with nothing to learn, or garbled; it repeats the lesson of another card (keep the clearest one, drop the others); a word card whose French is not a real reusable expression.
-- fix when the card is worth keeping but badly made: the correction should be the minimal fixed form of exactly what they wrote (no "a / b" alternatives, no parentheses); why should be one plain line in English; a word card's en must be what a native English speaker would say (e.g. "they're going to do", not "they · to do · future"); a word card's example must contain the French and match it.
+- fix when the card is worth keeping but badly made: the correction should be the minimal fixed form of exactly what they wrote (no "a / b" alternatives, no parentheses); why should be one plain line in Spanish; a word card's en must be in Spanish, what a native Spanish speaker would say (e.g. "van a hacer", not "ellos · hacer · futuro"); any card still in English must be fixed into Spanish; a word card's example must contain the French and match it.
 - keep when it's already good.
-reason: 2–8 words in English saying why (shown to the learner, e.g. "your version was already correct", "same lesson as c'est pas grave", "clearer translation").
+reason: 2–8 words in Spanish saying why (shown to the learner, e.g. "tu versión ya estaba bien", "misma lección que c'est pas grave", "traducción más clara").
 ctx_ok: for a mistake card, false if "their sentence" doesn't actually contain what they wrote; true otherwise (and for word cards).
-fr, en: the final French and English for the card (mistake card: fr = correction, en = the one-line why). ex, exEn: the final example and its English for a word card, "" for mistake cards. On keep, repeat the card's current values.
+fr, en: the final French and Spanish for the card (mistake card: fr = correction, en = the one-line why in Spanish). ex, exEn: the final example and its Spanish for a word card, "" for mistake cards. On keep, repeat the card's current values (translated to Spanish if they were in English).
 Word cards you keep or fix get two exercises (all "" for mistake cards and drops). The French that goes in the blank is exactly the card's fr (final form), so it can be checked:
-- cloze_before, cloze_after, cloze_en: a NEW short everyday sentence (6–14 words, modern spoken Paris French) with the card's fr in it; cloze_before + fr + cloze_after = the whole sentence; cloze_en = its natural English.
-- convo_a, convo_a_en: a short line someone says to the learner (+ English). convo_before, convo_after: the learner's natural reply around the fr (before + fr + after = the reply). convo_en: the reply in English. The situation must make the fr the obvious thing to say.
+- cloze_before, cloze_after, cloze_en: a NEW short everyday sentence (6–14 words, modern spoken Paris French) with the card's fr in it; cloze_before + fr + cloze_after = the whole sentence; cloze_en = its natural Spanish.
+- convo_a, convo_a_en: a short line someone says to the learner (+ Spanish). convo_before, convo_after: the learner's natural reply around the fr (before + fr + after = the reply). convo_en: the reply in Spanish. The situation must make the fr the obvious thing to say.
+- mean_wrong1, mean_wrong2: for the meaning quiz (French shown, pick its Spanish). ${NEAR}
 If fr has alternatives ("a / b") or "…", use the first alternative without the "…".
 
 Mistake cards you keep or fix become a tiny lesson for a learner with almost no grammar (all "" for word cards and drops). Never ask them to "fix" their fragment; teach the thing, then let them use it:
-- meant: what they were trying to say, in plain English (e.g. "it was").
-- rule: one short English line that makes it click, contrasting with what they wrote when useful (e.g. "c'était = it was (c' + était). « cette » means this, « a » means has: same sound, different words.").
-- ex1_fr/ex1_en, ex2_fr/ex2_en: two short everyday sentences (modern spoken Paris French) using fr, with natural English.
-- gap_before, gap_after, gap_en: a NEW short sentence (6–14 words) where fr is exactly what's needed; gap_before + fr + gap_after is the whole sentence; gap_en is its natural English.
+- meant: what they were trying to say, in plain Spanish (e.g. "era / fue").
+- rule: one short Spanish line that makes it click, contrasting with what they wrote when useful (e.g. "c'était = era/fue (c' + était). « cette » es «esta», « a » es «tiene»: mismo sonido, palabras distintas.").
+- ex1_fr/ex1_en, ex2_fr/ex2_en: two short everyday sentences (modern spoken Paris French) using fr, with natural Spanish.
+- gap_before, gap_after, gap_en: a NEW short sentence (6–14 words) where fr is exactly what's needed; gap_before + fr + gap_after is the whole sentence; gap_en is its natural Spanish.
 - wrong1, wrong2: two wrong options for that gap. wrong1 = their own mistake if it fits the gap grammatically as a confusion (e.g. "Cette a"), else a typical learner confusion; wrong2 = another plausible confusion. Neither may also be correct.
-- say_en, say_fr: a different short sentence they'd really say (6–12 words) needing fr; say_en is what they'll be asked to say, say_fr the natural French with fr in it.
+- say_en, say_fr: a different short sentence they'd really say (6–12 words) needing fr; say_en (in Spanish) is what they'll be asked to say, say_fr the natural French with fr in it.
+mean_wrong1, mean_wrong2: "" for mistake cards and drops.
 
 Cards:
 ${list.map(line).join('\n')}${rest}` }],
@@ -329,12 +353,12 @@ ${list.map(line).join('\n')}${rest}` }],
 const PHRASES_ONLY = obj({ phrases: arr(PHRASE) });
 export async function storyPhrases(sentences) {
   return (await ask({ feat: 'histoire', fast: true, effort: 'low', schema: PHRASES_ONLY, max_tokens: 1500,
-    messages: [{ role: 'user', content: `Story: « ${sentences.map(x => x.fr).join(' ')} »\n\nphrases: the 2–5 spots in the story that a learner would understand but could never produce, because the French is put together differently from English and Spanish (word-for-word it sounds unnatural). Example: "direction le sud" → literal "direction the south", en "headed south", es "rumbo al sur", how "French uses direction + place with no preposition, like a road sign: direction la plage, direction Paris". text = exactly as it appears in the story (same spelling, case, apostrophes). literal = word-for-word English. en / es = what a native speaker of each would actually say. how = one short line naming the French pattern so it can be reused. Skip phrases that translate naturally.` }],
+    messages: [{ role: 'user', content: `Story: « ${sentences.map(x => x.fr).join(' ')} »\n\nphrases: the 2–5 spots in the story that a learner would understand but could never produce, because the French is put together differently from Spanish (word-for-word it sounds unnatural). Example: "direction le sud" → literal "dirección el sur", es "rumbo al sur", en "rumbo al sur", how "El francés usa direction + lugar sin preposición, como un letrero: direction la plage, direction Paris". text = exactly as it appears in the story (same spelling, case, apostrophes). literal = word-for-word Spanish. es = what a native Spanish speaker would actually say; en = the same Spanish (legacy field). how = one short line in Spanish naming the French pattern so it can be reused. Skip phrases that translate naturally.` }],
   })).phrases;
 }
 const GLOSS1 = obj({ fr: str, en: str, reg: num, note: str, literal: str, es: str, how: str });
 export async function glossWord(text, sentence) {
   return ask({ feat: 'histoire', fast: true, effort: 'low', schema: GLOSS1, max_tokens: 400,
-    messages: [{ role: 'user', content: `In this sentence: « ${sentence} », what does « ${text} » mean? fr = dictionary form to learn (infinitive for verbs, le/la + noun, whole expression for idioms). en = short English meaning in this context, said the way a native English speaker would. es = the same in natural Spanish. reg 1 courant, 2 familier, 3 argot. note = very short usage note or "". If it's a phrase built differently from English/Spanish (sounds odd word for word), literal = word-for-word English and how = one short line naming the French pattern; otherwise literal = "" and how = "".` }],
+    messages: [{ role: 'user', content: `In this sentence: « ${sentence} », what does « ${text} » mean? fr = dictionary form to learn (infinitive for verbs, le/la + noun, whole expression for idioms). es = short Spanish meaning in this context, said the way a native Spanish speaker would; en = the same Spanish (legacy field). reg 1 courant, 2 familier, 3 argot. note = very short usage note in Spanish or "". If it's a phrase built differently from Spanish (sounds odd word for word), literal = word-for-word Spanish and how = one short line in Spanish naming the French pattern; otherwise literal = "" and how = "".` }],
   });
 }

@@ -1,148 +1,152 @@
-// "Le guide": how to get the most out of Pote. English with French sprinkled in.
+// "Le guide": how to get the most out of Pote. Spanish (the app's base language) with French sprinkled in.
 export const GUIDE = `
 <div class="card tint-peche">
   <div class="tiny">Bienvenue</div>
-  <h2 style="margin-top:6px">Salut ! I'm <em class="fancy">Pote</em>.</h2>
-  <p>Think of me as the Parisian friend who texts you a word at lunch, fixes your messy French without judging, and lets you practise awkward conversations before they happen for real.</p>
-  <p style="margin-bottom:0">The whole idea: <b>little and often</b>. Two minutes in line at the café beats one heroic hour on Sunday. No streaks, no guilt. <i>Tranquille.</i></p>
+  <h2 style="margin-top:6px">¡Salut! Soy <em class="fancy">Pote</em>.</h2>
+  <p>Piensa en mí como el amigo parisino que te manda una palabra a la hora de la comida, corrige tu francés desordenado sin juzgarte y te deja ensayar conversaciones incómodas antes de que pasen de verdad.</p>
+  <p style="margin-bottom:0">La idea es <b>poquito y seguido</b>. Dos minutos en la fila del café le ganan a una hora heroica el domingo. Sin rachas, sin culpa. <i>Tranquille.</i></p>
 </div>
 
 <div class="card">
-  <h3>🗓️ Your week, en gros</h3>
+  <h3>🗓️ Tu semana, en gros</h3>
   <ul class="guide-list">
-    <li><b>Most days:</b> one or two <b>2–5 min</b> sessions (tap a notification, or the buttons on <i>Aujourd'hui</i>).</li>
-    <li><b>2–3 times a week:</b> a <b>Brouillon</b> (journal entry). Even 2 sentences about your day.</li>
-    <li><b>Once or twice a week:</b> a <b>conversation</b> or a <b>reading</b> when you've got 10–15 min.</li>
-    <li><b>Once a week:</b> <b>Le Bilan</b>, the 8-minute level quiz. It includes words you missed lately, and Pote asks for it on the home screen until it's done that week (Monday to Sunday).</li>
+    <li><b>Casi todos los días:</b> una o dos sesiones de <b>2–5 min</b> (toca una notificación, o los botones en <i>Aujourd'hui</i>).</li>
+    <li><b>2–3 veces por semana:</b> un <b>Brouillon</b> (entrada de diario). Aunque sean 2 frases sobre tu día.</li>
+    <li><b>Una o dos veces por semana:</b> una <b>conversación</b> o una <b>lectura</b> cuando tengas 10–15 min.</li>
+    <li><b>Una vez por semana:</b> <b>Le Bilan</b>, el quiz de nivel de 8 minutos. Incluye palabras que fallaste hace poco, y Pote te lo pide en la pantalla de inicio hasta que lo hagas esa semana (de lunes a domingo).</li>
   </ul>
 </div>
 
 <div class="card tint-sauge">
   <h3>⏱️ Les sessions (2 · 5 · 10 min)</h3>
-  <p>Each session starts with <b>what's about to slip</b> (your reviews), then tops up with something new. A 2-minute session is almost all review, with at most one new expression.</p>
+  <p>Cada sesión empieza con <b>lo que se te está por olvidar</b> (tus repasos) y luego agrega algo nuevo. Una sesión de 2 minutos es casi puro repaso, con máximo una expresión nueva.</p>
   <ul class="guide-list">
-    <li><b>Nouveau</b>: a new expression. <i>Je l'apprends</i> = you use it right away in a sentence; <i>Je la connais déjà</i> = prove it: type it from the English, and if you get it right it skips ahead. <i>Pas pour moi</i> (small link) removes it for good.</li>
-    <li><b>Every card is an exercise</b>, never “do you know this?”: <i>complete the sentence</i>, <i>complete the conversation</i>, or <i>translate</i>. Pote rotates them so you meet each word in different situations.</li>
-    <li><b>Tu te souviens ?</b> (niveau 1): you pick the right answer out of 3.</li>
-    <li><b>À toi de le dire</b> (niveau 2): you type it yourself. This is the part that fixes “forming thoughts is hard”. A word graduates here once you've got it right for 4+ days.</li>
-    <li><b>Leçon perso</b>: every real mistake from your Brouillon, conversations or Bilan becomes a tiny lesson: what you meant, how French says it, two examples, then you pick it in a new sentence. Next time you say it yourself from English. Junk corrections are removed automatically (see Mon deck → Ménage du deck).</li>
+    <li><b>Nouveau</b>: una expresión nueva. <i>Je l'apprends</i> = la usas de inmediato en una frase; <i>Je la connais déjà</i> = demuéstralo: escríbela desde el español, y si aciertas se adelanta. <i>Pas pour moi</i> (link chiquito) la quita para siempre.</li>
+    <li><b>Cada tarjeta es un ejercicio</b>, nunca “¿te la sabes?”: <i>completa la frase</i>, <i>completa la conversación</i>, <i>traduce</i> o <i>¿qué quiere decir?</i>. Pote los va rotando para que veas cada palabra en situaciones distintas.</li>
+    <li><b>Tu te souviens ?</b> (nivel 1): eliges la respuesta correcta entre 4. Las opciones equivocadas se parecen a propósito: mismo largo, misma estructura, a veces la misma frase con un detalle cambiado. Así no puedes adivinar por el largo o por una palabra que reconoces: tienes que entender las palabras.</li>
+    <li><b>🤷 Je sais pas</b>: en todas las preguntas de opción múltiple. Si no lo sabes, tócalo en vez de adivinar. Cuenta como “no lo sé” (la tarjeta vuelve pronto), para que un tiro de suerte nunca parezca aprendizaje.</li>
+    <li><b>À toi de le dire</b> (nivel 2): lo escribes tú. Esta es la parte que ataca el “me cuesta armar frases”. Una palabra sube a este nivel cuando la aciertas por 4+ días.</li>
+    <li><b>Leçon perso</b>: cada error real de tu Brouillon, conversaciones o Bilan se vuelve una mini-lección: qué querías decir, cómo lo dice el francés, dos ejemplos, y luego lo eliges en una frase nueva. La próxima vez lo dices tú desde el español. Las correcciones basura se quitan solas (ver Mon deck → Ménage du deck).</li>
   </ul>
-  <p class="small"><b>Grading is automatic:</b> right = back on schedule, a small slip = back a bit sooner, wrong = back in 10 minutes. Accents, capitals and apostrophes don't count. If Pote marks you wrong but you were right (a synonym, say), tap <i>J'avais bon, compte-le juste</i>. Every answer is saved: see <b>Moi → Tes réponses</b> for your % right each week and per exercise.</p>
-  <p>Also in the mix:</p>
+  <p class="small"><b>La calificación es automática:</b> bien = sigue su calendario, un error chiquito = vuelve un poco antes, mal = vuelve en 10 minutos. Acentos, mayúsculas y apóstrofes no cuentan. Si Pote te marca mal pero tenías razón (un sinónimo, por ejemplo), toca <i>J'avais bon, compte-le juste</i>. Cada respuesta se guarda: ve <b>Moi → Tes réponses</b> para tu % de aciertos por semana y por ejercicio.</p>
+  <p>También en la mezcla:</p>
   <ul class="guide-list">
-    <li><b>Comment on dit ?</b>: an English situation, you answer in French. Approximate is fine, Pote grades it.</li>
-    <li><b>Écoute</b>: listen and type. Accents and punctuation don't count. Use <i>Lentement</i> as much as you want.</li>
-    <li><b>Grammaire de poche</b>: one idea in 60 seconds, then a quick question.</li>
-    <li><b>Répète</b>: say it out loud and the phone checks what it heard. Mumbling counts as cheating. 😉</li>
-    <li><b>Les bases</b>: the ~170 everyday words you read fine but can't find when you speak (<i>dimanche, juillet, soixante-dix</i>). New words start as multiple choice, then you type them. Five levels; the next opens when most of yours is solid. Also on its own from the home screen.</li>
+    <li><b>Comment on dit ?</b>: una situación en español, contestas en francés. Aproximado está bien, Pote lo califica.</li>
+    <li><b>Écoute</b>: escucha y escribe. Acentos y puntuación no cuentan. Usa <i>Lentement</i> todo lo que quieras.</li>
+    <li><b>Grammaire de poche</b>: una idea en 60 segundos, luego una pregunta rápida.</li>
+    <li><b>Répète</b>: dilo en voz alta y el teléfono revisa lo que oyó. Murmurar es hacer trampa. 😉</li>
+    <li><b>Les bases</b>: las ~170 palabras de todos los días que lees sin problema pero no encuentras al hablar (<i>dimanche, juillet, soixante-dix</i>). Las nuevas empiezan con opción múltiple y luego las escribes. Cinco niveles; el siguiente se abre cuando la mayoría del tuyo está sólido. También está solito desde la pantalla de inicio.</li>
   </ul>
-  <p class="small"><b>🔇 Quiet mode:</b> the speaker button at the top of most screens. Pote stops talking, and listening drills are swapped for silent ones. Tap it again for sound.</p>
-  <p class="small"><b>Mot de l'heure:</b> a new word every hour from 7h to 22h, with a notification (turn it off in Réglages → Rappels intelligents).</p>
+  <p class="small"><b>🔇 Modo silencioso:</b> el botón de bocina arriba en casi todas las pantallas. Pote deja de hablar y los ejercicios de escucha se cambian por otros sin sonido. Tócalo otra vez para el sonido.</p>
+  <p class="small"><b>Mot de l'heure:</b> una palabra nueva cada hora de 7h a 22h, con notificación (se apaga en Réglages → Rappels intelligents).</p>
 </div>
 
 <div class="card tint-rose">
-  <h3>✍️ Le Brouillon: the secret weapon</h3>
-  <p>Your challenge is <b>forming thoughts</b>, not understanding. So write the way you think: <i>« hier j'ai went au bar avec mes amis y era muy cool »</i>. Mixing French, English and Spanish is the point, not a problem.</p>
+  <h3>✍️ Le Brouillon: el arma secreta</h3>
+  <p>Tu reto es <b>armar ideas</b>, no entender. Así que escribe como piensas: <i>« hier j'ai went au bar avec mes amis y era muy cool »</i>. Mezclar francés, inglés y español es la idea, no un problema.</p>
   <ul class="guide-list">
-    <li><b>Corrige-moi</b> gives you 3 versions: <b>correct</b>, <b>naturel</b> (how a 25-year-old Parisian says it out loud), and <b>texto</b>.</li>
-    <li><b>Aide-moi à réfléchir</b> asks you questions first so you find it yourself. Slower, but it sticks way better. Use it when you're not tired.</li>
-    <li>Read the <b>naturel</b> version out loud (▶) and steal the phrases. Tap <b>+</b> on anything in <i>À garder</i>.</li>
-    <li>Stuck on one thing? The <b>question rapide</b> box answers anything: <i>« c'est quoi la diff entre chelou et bizarre ? »</i></li>
+    <li><b>Corrige-moi</b> te da 3 versiones: <b>correct</b>, <b>naturel</b> (como lo diría en voz alta un parisino de 25 años) y <b>texto</b>.</li>
+    <li><b>Aide-moi à réfléchir</b> primero te hace preguntas para que lo encuentres tú. Más lento, pero se queda mucho mejor. Úsalo cuando no estés cansado.</li>
+    <li>Lee la versión <b>naturel</b> en voz alta (▶) y róbate las frases. Toca <b>+</b> en cualquier cosa de <i>À garder</i>.</li>
+    <li>¿Atorado en algo? La caja de <b>question rapide</b> contesta lo que sea: <i>« c'est quoi la diff entre chelou et bizarre ? »</i></li>
   </ul>
 </div>
 
 <div class="card tint-lavande">
   <h3>💬 Les conversations</h3>
   <ul class="guide-list">
-    <li>Pick a scene and just reply. When you freeze, tap <b>Aide-moi</b> or one of the suggestions.</li>
-    <li>Tap <b>EN</b> under a message only <i>after</i> you've tried to understand it. That's your comprehension workout.</li>
-    <li>The 💡 notes fix your last message. Read them, but keep the conversation going: fluency first, <i>la grammaire après</i>.</li>
-    <li>Always hit <b>Terminer & débrief</b>: you get a score, what worked, and phrases to steal.</li>
-    <li>Start with <i>Au café</i> or <i>Soirée chez Max</i>. <i>Le match au bar</i> is where the gros mots live.</li>
+    <li>Elige una escena y contesta. Si te congelas, toca <b>Aide-moi</b> o una de las sugerencias.</li>
+    <li>Toca <b>ES</b> debajo de un mensaje solo <i>después</i> de intentar entenderlo. Ese es tu entrenamiento de comprensión.</li>
+    <li>Las notas 💡 corrigen tu último mensaje. Léelas, pero sigue la conversación: primero la fluidez, <i>la grammaire après</i>.</li>
+    <li>Siempre toca <b>Terminer & débrief</b>: te da una calificación, lo que funcionó y frases para robar.</li>
+    <li>Empieza con <i>Au café</i> o <i>Soirée chez Max</i>. <i>Le match au bar</i> es donde viven los gros mots.</li>
   </ul>
 </div>
 
 <div class="card tint-beurre">
   <h3>📖 Lire</h3>
   <ul class="guide-list">
-    <li>Read the whole paragraph first, guess, <i>then</i> tap the highlighted words.</li>
-    <li>Hit <b>Tout lire</b> and follow along with your eyes. That's how your ear catches up with your reading.</li>
-    <li><b>✨ Nouvelle histoire</b> writes a new story on any theme (<i>foot, boulot, rencontre…</i>) at your level.</li>
+    <li>Lee todo el párrafo primero, adivina, y <i>luego</i> toca las palabras resaltadas.</li>
+    <li>Toca <b>Tout lire</b> y sigue el texto con los ojos. Así tu oído alcanza a tu lectura.</li>
+    <li>En las preguntas de comprensión, si no entendiste, toca <b>🤷 Je sais pas</b> y relee: es más honesto que adivinar.</li>
+    <li><b>✨ Nouvelle histoire</b> escribe una historia nueva sobre cualquier tema (<i>foot, boulot, rencontre…</i>) a tu nivel.</li>
   </ul>
 </div>
 
 <div class="card">
-  <h3>🤬 Registers: when can I say it?</h3>
-  <p>Every expression has a label. Respect it and you'll sound natural, not weird:</p>
-  <p style="line-height:2"><span class="chip sage">courant</span> anywhere · <span class="chip ciel">familier</span> friends, coworkers your age · <span class="chip lavande">argot</span> friends, under ~35 · <span class="chip rose">vulgaire</span> close friends, never your boss · <span class="chip framboise">très vulgaire</span> know it, rarely say it</p>
-  <p style="margin-bottom:0">Rule of thumb: <b>understand everything, say one level below</b> what you hear around you. In Réglages you can tone down the slang in drills.</p>
+  <h3>🤬 Registros: ¿cuándo lo puedo decir?</h3>
+  <p>Cada expresión tiene una etiqueta. Respétala y vas a sonar natural, no raro:</p>
+  <p style="line-height:2"><span class="chip sage">courant</span> donde sea · <span class="chip ciel">familier</span> amigos, colegas de tu edad · <span class="chip lavande">argot</span> amigos, menores de ~35 · <span class="chip rose">vulgaire</span> amigos cercanos, nunca tu jefe · <span class="chip framboise">très vulgaire</span> conócelo, casi nunca lo digas</p>
+  <p style="margin-bottom:0">Regla de oro: <b>entiende todo, di un nivel abajo</b> de lo que oyes a tu alrededor. En Réglages puedes bajarle al argot en los ejercicios.</p>
 </div>
 
 <div class="card tint-ciel">
   <h3>🧭 Le Bilan</h3>
-  <p>About 8 minutes: listening (it adapts, gets harder when you're right), vocab, a short reading, 3 translations and a bit of free writing. You get a level (A2, B1…), a score per skill, your <b>top 3 problems</b> and <b>what to focus on this week</b>. Pote uses all of that to personalise your feedback.</p>
-  <p style="margin-bottom:0">Don't prep for it and don't look things up. It's a thermometer, not an exam.</p>
+  <p>Unos 8 minutos: escucha (se adapta, se pone más difícil cuando aciertas), vocabulario, una lectura corta, 3 traducciones y un poco de escritura libre. Te da un nivel (A2, B1…), una calificación por habilidad, tus <b>3 problemas principales</b> y <b>en qué enfocarte esta semana</b>. Pote usa todo eso para personalizar tu retroalimentación.</p>
+  <p><b>Cada respuesta se guarda al momento.</b> Si sales, se cierra la app o no hay señal, al volver retomas donde ibas. Al terminar ves luego luego tu escucha, vocabulario y lectura; la parte escrita la corrige Pote en segundo plano (1–2 min, o al recuperar señal) y la página se completa sola.</p>
+  <p style="margin-bottom:0">No te prepares ni busques nada. Es un termómetro, no un examen.</p>
 </div>
 
 <div class="card tint-peche">
   <h3>💪 Leçons → Entraînement</h3>
   <ul class="guide-list">
-    <li><b>Verb gym</b>: 60 seconds, as many verb forms as you can type. 20 verbs × 3 tenses (now, past, "going to"). It drills the forms you miss most, and every miss becomes a card. A few forms also show up in regular sessions.</li>
-    <li><b>Dialogues</b>: conversations that work <b>offline</b>. Try your own answer first, then pick the most natural of 3. Great on a plane.</li>
-    <li><b>Kit situation</b>: something coming up (dinner with French friends, a trip)? Describe it and Pote builds a kit: phrases you'll need, questions you'll get, tips, and a role-play to rehearse. Saved for offline.</li>
-    <li><b>Écoute du jour</b>: one French channel a day, opened on its YouTube Shorts (clips of a minute or less). Watch one clip without captions, then with, then note what you caught. Other channels and a topic search (videos under 4 min) are further down.</li>
+    <li><b>Verb gym</b>: 60 segundos, todas las formas verbales que puedas escribir. 20 verbos × 3 tiempos (ahora, pasado, “voy a”). Practica las formas que más fallas, y cada fallo se vuelve tarjeta. Algunas formas también salen en las sesiones normales.</li>
+    <li><b>Dialogues</b>: conversaciones que funcionan <b>sin conexión</b>. Intenta tu propia respuesta primero y luego elige la más natural de 3. Perfecto para un avión.</li>
+    <li><b>Kit situation</b>: ¿se viene algo (una cena con franceses, un viaje)? Descríbelo y Pote te arma un kit: frases que vas a necesitar, preguntas que te van a hacer, tips y una simulación para ensayar. Se guarda para usarlo sin conexión.</li>
+    <li><b>Écoute du jour</b>: un canal francés al día, abierto en sus YouTube Shorts (clips de un minuto o menos). Ve un clip sin subtítulos, luego con subtítulos, y anota lo que agarraste. Más abajo hay otros canales y una búsqueda por tema (videos de menos de 4 min).</li>
   </ul>
-  <p style="margin-bottom:0">In <b>Discuter</b>, tap 🎤 to speak instead of typing, or <b>📞 Mode appel</b> for a voice-only call: you hear the reply first and its text stays blurred until you tap it.</p>
+  <p style="margin-bottom:0">En <b>Discuter</b>, toca 🎤 para hablar en vez de escribir, o <b>📞 Mode appel</b> para una llamada solo de voz: primero oyes la respuesta y el texto queda borroso hasta que lo tocas.</p>
 </div>
 
 <div class="card">
   <h3>🔔 Les rappels</h3>
-  <p style="margin-bottom:0">At most <b>2 a day</b>, never before 8h or after 21h. Once you've practised that day, they stop. With <b>Rappels intelligents</b> on (Réglages, setup in SETUP.md), they also move to the hours you actually answer, and half of them ask you a real card: « Comment on dit … ? ». Going away? <b>Pause</b> in Réglages.</p>
+  <p style="margin-bottom:0">Máximo <b>2 al día</b>, nunca antes de las 8h ni después de las 21h. Cuando ya practicaste ese día, se detienen. Con <b>Rappels intelligents</b> activado (Réglages, instrucciones en SETUP.md), también se mueven a las horas en que sí contestas, y la mitad te hacen una tarjeta de verdad: « Comment on dit … ? ». ¿Te vas de viaje? <b>Pause</b> en Réglages.</p>
 </div>
 
 <div class="card tint-beurre">
-  <h3>🇬🇧 Les sous-titres (English subtitles)</h3>
-  <p>The app's own French (titles, buttons, instructions) has a small <i>English line in italics</i> underneath. They're training wheels, and they <b>come off as you level up</b>:</p>
+  <h3>🇪🇸 Les sous-titres (subtítulos en español)</h3>
+  <p>El francés de la propia app (títulos, botones, instrucciones) tiene abajo una <i>línea chiquita en español</i>. Son las rueditas de entrenamiento, y <b>se quitan conforme subes de nivel</b>:</p>
   <ul class="guide-list">
-    <li><b>A1</b> (or before your first Bilan): everything is subtitled.</li>
-    <li><b>A2</b>: the basic words go (<i>Suivant, Retour, Moi, Écoute…</i>).</li>
-    <li><b>B1</b>: most titles and buttons go; only the longer instructions stay.</li>
-    <li><b>B2</b>: no more English. T'es chez toi.</li>
+    <li><b>A1</b> (o antes de tu primer Bilan): todo tiene subtítulo.</li>
+    <li><b>A2</b>: se van las palabras básicas (<i>Suivant, Retour, Moi, Écoute…</i>).</li>
+    <li><b>B1</b>: se van casi todos los títulos y botones; solo quedan las instrucciones largas.</li>
+    <li><b>B2</b>: ya no hay español. T'es chez toi.</li>
   </ul>
-  <p style="margin-bottom:0">Your level comes from <b>Le Bilan</b>, so doing it weekly is what moves you up. See where you stand in <b>Moi → Ton niveau</b>. Prefer them always on, or off? <b>Réglages → Sous-titres anglais</b>. The French you're <i>learning</i> (words, readings, chats) never gets these. That's the point.</p>
+  <p style="margin-bottom:0">Tu nivel viene de <b>Le Bilan</b>, así que hacerlo cada semana es lo que te sube. Ve dónde estás en <b>Moi → Ton niveau</b>. ¿Los prefieres siempre o nunca? <b>Réglages → Sous-titres espagnols</b>. El francés que estás <i>aprendiendo</i> (palabras, lecturas, chats) nunca los lleva. De eso se trata.</p>
 </div>
 
 <div class="card">
-  <h3>✈️ Hors ligne (plane mode)</h3>
-  <p>Works with <b>no internet</b>:</p>
+  <h3>✈️ Hors ligne (modo avión)</h3>
+  <p><b>Tu progreso se guarda en el teléfono en cada respuesta</b>, con o sin internet. No hay nada que “sincronizar” para no perderlo; el respaldo en GitHub se hace solo cuando vuelve la señal.</p>
+  <p>Funciona <b>sin internet</b>:</p>
   <ul class="guide-list">
-    <li>All sessions: cards, new words, listening, grammar, fixing your mistakes (Comment on dit? compares your answer with the model answers)</li>
-    <li>All readings (plus any stories you generated before), slang and gros mots packs, grammar cards</li>
-    <li>The Bilan's listening, vocab and reading parts</li>
-    <li>Writing <b>Brouillons</b>: they're saved and graded automatically when you land 🛬</li>
+    <li>Todas las sesiones: tarjetas, palabras nuevas, Les bases, escucha, gramática, tus mini-lecciones (Comment on dit? compara tu respuesta con las respuestas modelo)</li>
+    <li>Verb gym, los Dialogues, todas las lecturas (y las historias que ya se generaron), los packs de argot y gros mots, las fichas de gramática, tus kits guardados</li>
+    <li>Le Bilan completo: escucha, vocabulario y lectura se califican al momento; la parte escrita se corrige al aterrizar 🛬</li>
+    <li>Escribir <b>Brouillons</b>: se guardan y se corrigen solos al aterrizar</li>
   </ul>
-  <p>Needs internet: conversations, journal grading, the question box, new stories, the Bilan's written part.</p>
-  <p style="margin-bottom:0"><b>Before a flight:</b> open the app once on wifi so the newest version is saved, and download an Enhanced French voice in iOS Settings (they work offline). Repeat-after-me may need internet, depending on your iPhone.</p>
+  <p>Necesita internet: conversaciones con Pote, corregir el diario, la caja de preguntas, historias nuevas, kits nuevos, Écoute (YouTube).</p>
+  <p style="margin-bottom:0"><b>Antes de un vuelo:</b> abre la app con wifi un par de minutos, para que se guarde la versión más nueva, se escriba la Histoire du jour y Pote termine de preparar tus tarjetas (si en el inicio aparece una tarjeta 🇪🇸 o “cartes pas encore relues”, deja la app abierta hasta que desaparezca). Descarga también una voz francesa Mejorada en Ajustes de iOS (funcionan sin conexión). Répète puede necesitar internet, según tu iPhone.</p>
 </div>
 
 <div class="card">
-  <h3>🔑 Clé API & coûts</h3>
+  <h3>🔑 Clé API y costos</h3>
   <ul class="guide-list">
-    <li>Pote uses Claude for anything it has to grade or write. A journal entry or a conversation reply costs about 1–3 cents.</li>
-    <li>Put your key's <b>expiry date</b> in Réglages: you'll get a heads-up 5 days before (in the app, and as a notification if reminders are on).</li>
-    <li>If credits run out or the key stops working, a banner tells you. Everything else keeps working.</li>
+    <li>Pote usa Claude para todo lo que tiene que calificar o escribir. Una entrada de diario o una respuesta en conversación cuesta como 1–3 centavos de dólar.</li>
+    <li>Pon la <b>fecha de expiración</b> de tu clave en Réglages: te aviso 5 días antes (en la app, y como notificación si los recordatorios están activados).</li>
+    <li>Si se acaban los créditos o la clave deja de funcionar, aparece un aviso. Todo lo demás sigue funcionando.</li>
   </ul>
 </div>
 
 <div class="card tint-sauge">
   <h3>🏆 Les règles d'or</h3>
   <ol class="guide-list">
-    <li><b>Say it out loud.</b> Tap ▶, repeat, every time. Your mouth needs reps too.</li>
-    <li><b>Be messy.</b> A messy Brouillon teaches you more than a perfect one you never wrote.</li>
-    <li><b>Steal phrases, not words.</b> <i>« Ça te dit de… »</i> beats memorising <i>dire</i>.</li>
-    <li><b>Honest ratings.</b> “Raté” isn't failure, it's the algorithm doing its job.</li>
-    <li><b>Use your Spanish.</b> <i>Acabo de → je viens de</i>, <i>hace 3 años que → ça fait 3 ans que</i>. Free wins.</li>
-    <li><b>Petit à petit, l'oiseau fait son nid.</b> Little by little, the bird builds its nest.</li>
+    <li><b>Dilo en voz alta.</b> Toca ▶, repite, siempre. Tu boca también necesita práctica.</li>
+    <li><b>Sé desordenado.</b> Un Brouillon desordenado te enseña más que uno perfecto que nunca escribiste.</li>
+    <li><b>Róbate frases, no palabras.</b> <i>« Ça te dit de… »</i> le gana a memorizar <i>dire</i>.</li>
+    <li><b>Sé honesto.</b> “Je sais pas” y “Raté” no son fracasos, son el algoritmo haciendo su trabajo.</li>
+    <li><b>Usa tu español.</b> <i>Acabo de → je viens de</i>, <i>hace 3 años que → ça fait 3 ans que</i>. Puntos gratis.</li>
+    <li><b>Petit à petit, l'oiseau fait son nid.</b> Poco a poco se anda lejos.</li>
   </ol>
 </div>
 `;

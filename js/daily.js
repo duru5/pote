@@ -86,7 +86,7 @@ export function view(date, h) {
       <div class="row" style="gap:8px;margin-top:12px"><button class="btn ghost small" id="trb">Traduction</button></div>
       <div class="para-en hidden" id="tr">${story.sentences.map(x => esc(x.en)).join(' ')}</div>
     </div>
-    ${PH.length ? `<div class="card"><b>Tournures à la française</b><p class="small muted" style="margin:2px 0 8px" data-nogloss>How French puts it, and how you'd actually say it.</p>${PH.map(p => `<div class="turn" data-say="${esc(p.fr)}"><div class="fr">${esc(p.fr)}</div>${p.literal ? `<div class="small muted" data-nogloss>word for word: <s>${esc(p.literal)}</s></div>` : ''}<div class="small" data-nogloss>🇬🇧 ${esc(p.en)} · 🇪🇸 ${esc(p.es)}</div>${p.how ? `<div class="small muted" data-nogloss>${esc(p.how)}</div>` : ''}</div>`).join('')}</div>` : (story.phrases ? '' : (ai.hasKey() && ai.online() ? '<p class="small muted" style="text-align:center"><span class="spinner" style="display:inline-block;vertical-align:middle;width:14px;height:14px"></span> Pote repère les tournures à la française…</p>' : ''))}
+    ${PH.length ? `<div class="card"><b>Tournures à la française</b><p class="small muted" style="margin:2px 0 8px" data-nogloss>Cómo lo arma el francés, y cómo lo dirías tú de verdad.</p>${PH.map(p => `<div class="turn" data-say="${esc(p.fr)}"><div class="fr">${esc(p.fr)}</div>${p.literal ? `<div class="small muted" data-nogloss>palabra por palabra: <s>${esc(p.literal)}</s></div>` : ''}<div class="small" data-nogloss>🇪🇸 ${esc(p.es || p.en)}</div>${p.how ? `<div class="small muted" data-nogloss>${esc(p.how)}</div>` : ''}</div>`).join('')}</div>` : (story.phrases ? '' : (ai.hasKey() && ai.online() ? '<p class="small muted" style="text-align:center"><span class="spinner" style="display:inline-block;vertical-align:middle;width:14px;height:14px"></span> Pote repère les tournures à la française…</p>' : ''))}
     <div class="card tint-sauge" id="addedbox"></div>
     ${entry.done ? '<p class="small muted" style="text-align:center">✓ Lue</p>' : '<button class="btn block" id="done">J\'ai fini ✓</button>'}
     ${others.length ? `<div class="section-title"><h2>Histoires précédentes</h2></div><div class="card" style="padding:4px 14px">${others.map(x => `<a class="list-row" href="#/histoire/${x.date}" style="text-decoration:none;color:inherit"><div class="ico" style="background:var(--beurre)">${x.done ? '✓' : '📰'}</div><div class="meta"><b>${esc(x.story.title)}</b><span>${pretty(x.date)}</span></div></a>`).join('')}</div>` : ''}
@@ -95,7 +95,7 @@ export function view(date, h) {
   const box = document.getElementById('addedbox');
   const drawAdded = () => {
     const a = added();
-    box.innerHTML = a.length ? `<b>Ajoutés à ton deck</b> <span class="small muted">${a.length}</span><div class="chips" style="margin-top:8px">${a.map(([w, i]) => `<span class="chip">${esc(w.fr)} · <i>${esc(w.en)}</i> <button class="chip-x" data-rmw="${i}" aria-label="Retirer ${esc(w.fr)}">✕</button></span>`).join('')}</div>` : `<span class="small muted">Les mots que tu touches arrivent ici, et dans tes révisions.</span>`;
+    box.innerHTML = a.length ? `<b>Ajoutés à ton deck</b> <span class="small muted">${a.length}</span><div class="chips" style="margin-top:8px">${a.map(([w, i]) => `<span class="chip">${esc(w.fr)} · <i>${esc(w.es || w.en)}</i> <button class="chip-x" data-rmw="${i}" aria-label="Retirer ${esc(w.fr)}">✕</button></span>`).join('')}</div>` : `<span class="small muted">Les mots que tu touches arrivent ici, et dans tes révisions.</span>`;
     box.querySelectorAll('[data-rmw]').forEach(b => b.onclick = e => { e.stopPropagation(); const w = W[+b.dataset.rmw]; st.removeCard(cardId(w)); toast(`« ${w.fr} » retiré`); drawAdded(); });
     document.querySelectorAll('.tw').forEach(el => el.classList.toggle('added', st.hasCard(cardId(W[+el.dataset.w]))));
   };
@@ -114,7 +114,7 @@ export function view(date, h) {
   addEventListener('hashchange', () => { sheet.remove(); bar.remove(); document.body.classList.remove('sheet-open'); }, { once: true });
   const sentenceOf = el => story.sentences[+(el?.closest('.sent')?.dataset.s ?? 0)] || story.sentences[0];
   const addW = (w, sent) => {
-    const en = w.ph || (w.es && w.how) ? `${w.en} · ${w.es}` : w.en;
+    const en = w.es || w.en; // translations are Spanish (older stories also kept an English 'en')
     const note = [w.how, w.note].filter(Boolean).join(' ');
     const ok = st.addCard({ id: cardId(w), fr: w.fr, en, ex: sent.fr, exEn: sent.en, note, reg: w.reg || 1 }, 'histoire');
     if (!ok && st.isBlocked(cardId(w))) toast('Tu avais mis ce mot de côté');
@@ -124,8 +124,8 @@ export function view(date, h) {
     const has = st.hasCard(cardId(w));
     const turn = w.ph || w.literal;
     sheet.innerHTML = `<div class="row between" style="gap:10px"><div style="min-width:0"><div class="big-fr" style="font-size:22px">${esc(w.fr)}</div>
-        ${turn ? `${w.literal ? `<div class="small muted">word for word: <s>${esc(w.literal)}</s></div>` : ''}<div>🇬🇧 ${esc(w.en)}</div><div>🇪🇸 ${esc(w.es)}</div>${w.how ? `<div class="small muted">${esc(w.how)}</div>` : ''}`
-          : `<div>${esc(w.en)}${w.es ? ` <span class="small muted">· 🇪🇸 ${esc(w.es)}</span>` : ''}</div>`}
+        ${turn ? `${w.literal ? `<div class="small muted">palabra por palabra: <s>${esc(w.literal)}</s></div>` : ''}<div>${esc(w.es || w.en)}</div>${w.how ? `<div class="small muted">${esc(w.how)}</div>` : ''}`
+          : `<div>${esc(w.es || w.en)}</div>`}
         ${w.note ? `<div class="small muted">${esc(w.note)}</div>` : ''}</div>
       <button class="icon-btn" data-say aria-label="Écouter">${I.play}</button></div>
       <div class="row between" style="margin-top:10px"><span class="small">${has ? (justAdded ? '✓ Ajouté à ton deck' : '✓ Dans ton deck') : ''}</span>
@@ -205,6 +205,6 @@ export function homeCard() {
   return `<a class="card tint-beurre daily-card" href="#/histoire" style="display:block;text-decoration:none;color:inherit">
     <div class="row between"><span class="tiny">📰 Histoire du jour</span>${e?.done ? '<span class="chip sage">✓ lue</span>' : '<span class="small muted">1 min</span>'}</div>
     <div class="big-fr" style="font-size:21px;margin-top:6px">${e ? esc(e.story.title) : 'Une mini-histoire, juste pour toi'}</div>
-    <div class="small muted" style="margin-top:2px" data-nogloss>${e ? esc(e.story.title_en) : 'Tap any word you don\'t know: it goes straight into your deck.'}</div>
+    <div class="small muted" style="margin-top:2px" data-nogloss>${e ? esc(e.story.title_en) : 'Toca cualquier palabra que no conozcas: se va directo a tu mazo.'}</div>
   </a>`;
 }

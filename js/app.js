@@ -73,7 +73,18 @@ function setTab(tab) {
 const quiet = () => !!S().settings.quiet;
 const quietBtn = () => `<button class="icon-btn quiet-btn${quiet() ? ' on' : ''}" data-quiet aria-label="${quiet() ? 'Mode silencieux activé' : 'Mode silencieux'}">${quiet() ? '🔇' : '🔊'}</button>`;
 const topBar = (title, back = '#/') => `<div class="top"><a class="back" href="${back}" aria-label="Retour">${I.back}</a><h2>${title}</h2>${quietBtn()}</div>`;
-const loading = msg => `<div class="card loading-card"><div class="spinner"></div><div>${esc(msg)}</div></div>`;
+// Loading cards show a running clock, so you can tell "working" from "stuck". Every Claude call has a time
+// limit (2 min, one retry), so past that something is wrong and the card says so.
+const loading = (msg, since = Date.now()) => `<div class="card loading-card" data-since="${since}"><div class="spinner"></div><div style="flex:1"><div>${esc(msg)}</div><div class="small muted elapsed" data-nogloss>0 s</div></div></div>`;
+const waitNote = sec => sec < 25 ? '' : sec < 90 ? ' · más lento que de costumbre, sigue trabajando…' : sec < 300 ? ' · la conexión parece lenta; Pote reintenta y se rinde solo a los 5 min' : ' · algo anda mal: vuelve atrás e inténtalo de nuevo';
+setInterval(() => {
+  for (const el of document.querySelectorAll('[data-since]')) {
+    const sec = Math.round((Date.now() - +el.dataset.since) / 1000), out = el.querySelector('.elapsed');
+    if (out) out.textContent = `${sec < 60 ? sec + ' s' : Math.floor(sec / 60) + ' min ' + String(sec % 60).padStart(2, '0') + ' s'}${'short' in el.dataset ? (sec >= 90 ? ' ⚠️' : '') : waitNote(sec)}`;
+  }
+}, 1000);
+// Same clock inside a busy button.
+const busy = (b, msg = '') => { b.disabled = true; b.dataset.since = Date.now(); b.dataset.short = ''; b.innerHTML = `<span class="spinner"></span> ${msg} <span class="elapsed">0 s</span>`; };
 const errorCard = e => e.message === 'NO_KEY'
   ? `<div class="card tint-beurre"><b>Branche Claude d'abord.</b><p class="small">Ajoute ta clé API dans <a href="#/settings">Réglages</a> pour les corrections et les conversations.</p></div>`
   : `<div class="card tint-rose"><b>Oups.</b><p class="small">${esc(e.message)}</p></div>`;
@@ -142,7 +153,7 @@ function viewHome() {
       <button class="time t10" data-go="#/session/10"><b>10</b><span>min · motivé</span></button>
     </div>
     <div class="card quickw">
-      <textarea id="hw" rows="2" placeholder="Écris n'importe quoi à Pote… français, anglais, tout mélangé." autocapitalize="sentences">${esc(sessionStorage.getItem('draft') || '')}</textarea>
+      <textarea id="hw" rows="2" placeholder="Écris n'importe quoi à Pote… français, espagnol, tout mélangé." autocapitalize="sentences">${esc(sessionStorage.getItem('draft') || '')}</textarea>
       <div class="row between" style="margin-top:8px"><span class="small muted">✍️ Pote te corrige</span><button class="btn small" id="hwgo">Envoyer</button></div>
     </div>
     ${daily.homeCard()}
@@ -195,6 +206,9 @@ function viewHome() {
 const cardReady = c => c.kind !== 'fix' || !!c.lesson || !!c.en || (ai.hasKey() && ai.online());
 // Weekly quiz reminder at the top of home. "Plus tard" hides it for 3 hours, then it asks again.
 function bilanPrompt() {
+  const d = S().bilanDraft;
+  if (d && d.i > 0 && d.i < d.steps.length && Date.now() - d.started < 4 * 864e5) return `<div class="card tint-ciel"><div class="row between"><b>🧭 Ton quiz est en pause</b><span class="chip ciel">${d.i}/${d.steps.length - 1}</span></div>
+    <p class="small" style="margin:6px 0 12px">Tes réponses sont gardées. Reprends où t'en étais.</p><a class="btn block" href="#/bilan">Reprendre</a></div>`;
   if (!st.bilanDue() || Date.now() - (+localStorage.poteBilanSnooze || 0) < 3 * 3600e3) return '';
   const first = !S().bilans.length;
   return `<div class="card tint-ciel" id="bilanask"><div class="row between"><b>🧭 ${first ? 'Ton premier quiz de niveau' : 'Ton quiz de la semaine'}</b><span class="chip framboise">à faire</span></div>
@@ -329,9 +343,8 @@ const DRILLS = {
       const x = it.items[k], m = bases.mode(x), bs = bases.stats();
       el.innerHTML = `<div class="row between"><span class="small muted">${esc(x.cat)}</span><span class="small muted">${k + 1}/${it.items.length}</span></div>
         <p class="small muted" style="margin:10px 0 2px">Comment on dit :</p>
-        <div class="big-en" style="font-size:24px;font-weight:600;color:var(--ink)">${esc(x.en)}</div>
-        <div class="small muted" data-nogloss>🇪🇸 ${esc(x.es)}</div>
-        ${m === 'choice' ? `<div class="options" style="margin-top:14px">${bases.options(x).map(o => `<button class="opt" data-id="${o.id}">${esc(o.fr)}</button>`).join('')}</div>`
+        <div class="big-en" style="font-size:24px;font-weight:600;color:var(--ink)">${esc(x.es)}</div>
+        ${m === 'choice' ? `<div class="options" style="margin-top:14px">${bases.options(x).map(o => `<button class="opt" data-id="${o.id}">${esc(o.fr)}</button>`).join('')}${IDK}</div>`
           : `<input id="ans" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="En français…" style="margin-top:14px">`}
         <div id="fb" style="min-height:22px;margin-top:10px"></div>
         <div class="next-bar"><button class="btn block ${m === 'choice' ? 'hidden' : ''}" id="ok">Vérifier</button></div>
@@ -353,12 +366,16 @@ const DRILLS = {
       };
       $('#ok', el).onclick = go;
       const a = $('#ans', el); if (a) { a.focus(); a.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } }; }
+      const lockOpts = () => { $$('.opt', el).forEach(o => { o.disabled = true; }); const k = $('[data-idk]', el); if (k) k.disabled = true; };
       $$('.opt', el).forEach(b => b.onclick = () => {
         if (done) return;
         const ok = b.dataset.id === x.id;
+        lockOpts();
         b.classList.add(ok ? 'right' : 'wrong'); if (!ok) $(`.opt[data-id="${x.id}"]`, el).classList.add('right');
         show(ok, ok ? 'La prochaine fois, tu l\'écris toi-même.' : '');
       });
+      const idk = $('[data-idk]', el);
+      if (idk) idk.onclick = () => { if (done) return; lockOpts(); idk.classList.add('chosen'); $(`.opt[data-id="${x.id}"]`, el).classList.add('right'); show(false); };
     };
     step();
   },
@@ -483,7 +500,7 @@ const DRILLS = {
       if (stage === 2) return next(ok, { mode: 'claude', q: x.en, a: it.said || '' });
       const a = $('#ans', el).value.trim();
       if (!ai.hasKey() || !a || !ai.online()) return selfRate();
-      stage = 1; const btn = $('#go', el); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Pote réfléchit…';
+      stage = 1; const btn = $('#go', el); busy(btn, 'Pote réfléchit…');
       try {
         const r = await ai.checkAnswer(x.en, a, x.models);
         ok = r.verdict === 'parfait'; it.said = a;
@@ -503,15 +520,18 @@ const DRILLS = {
     el.innerHTML = `
       <h3>${esc(g.title)}</h3><p class="small muted" style="margin:2px 0 0">${esc(g.hook)}</p>
       <div class="grammar-body">${g.body}</div>
-      <div class="card flat tint-beurre" style="margin:10px 0 0;padding:14px"><b>${esc(q.q)}</b><div class="options">${q.options.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join('')}</div></div>
+      <div class="card flat tint-beurre" style="margin:10px 0 0;padding:14px"><b>${esc(q.q)}</b><div class="options">${q.options.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join('')}${IDK}</div></div>
       <div class="next-bar hidden" id="nb"><button class="btn block">Suivant</button></div>`;
     let ok = false;
-    $$('.opt', el).forEach(b => b.onclick = () => {
-      ok = +b.dataset.i === q.a;
+    const pickOpt = b => {
+      ok = !!b && +b.dataset.i === q.a;
       $$('.opt', el).forEach(o => { o.disabled = true; if (+o.dataset.i === q.a) o.classList.add('right'); });
-      if (!ok) b.classList.add('wrong');
+      const k = $('[data-idk]', el); k.disabled = true; if (!b) k.classList.add('chosen');
+      if (b && !ok) b.classList.add('wrong');
       $('#nb', el).classList.remove('hidden');
-    });
+    };
+    $$('.opt', el).forEach(b => b.onclick = () => pickOpt(b));
+    $('[data-idk]', el).onclick = () => pickOpt(null);
     $('#nb button', el).onclick = () => next(ok);
   },
   speak(it, el, next) {
@@ -585,7 +605,7 @@ function viewJournal(autoSend = false) {
       toast('Sauvé ✈️ Pote corrige dès que t\'es en ligne'); viewJournal();
     };
     if (!ai.online()) return queue();
-    const b = $('#send'); b.disabled = true; b.innerHTML = '<span class="spinner"></span> Pote lit ton brouillon…';
+    const b = $('#send'); busy(b, 'Pote lit ton brouillon…');
     try {
       const result = await ai.gradeJournal(text, mode);
       const id = uid();
@@ -601,7 +621,7 @@ function viewJournal(autoSend = false) {
   };
   const askIt = async () => {
     const q = $('#q').value.trim(); if (!q) return;
-    $('#answer').innerHTML = `<div class="row" style="margin-top:12px"><div class="spinner"></div><span class="small">…</span></div>`;
+    $('#answer').innerHTML = `<div class="row" style="margin-top:12px" data-since="${Date.now()}" data-short><div class="spinner"></div><span class="small elapsed">0 s</span></div>`;
     try { const a = await ai.askPote(q); $('#answer').innerHTML = `<div class="pote-says" style="margin-top:14px"><div class="avatar">P</div><div style="white-space:pre-wrap;font-size:15px">${esc(a)}</div></div>`; st.tick(); }
     catch (e) { $('#answer').innerHTML = errorCard(e); }
   };
@@ -679,7 +699,7 @@ function viewKit(id) {
       <div class="card" style="padding:4px 16px">${k.questions.map(q => `<div class="slang"><div class="head"><div class="fr">${esc(q.q)}</div>${speakBtn(q.q)}</div><div class="small muted">${esc(q.en)}</div>
         <details style="margin-top:6px"><summary class="small" style="color:var(--bleu)">Une réponse possible</summary><div class="ex"><div class="fr">${esc(q.answer)} ${speakBtn(q.answer, 'tiny-btn')}</div><div class="en">${esc(q.answer_en)}</div></div></details></div>`).join('')}</div>
       <div class="card tint-beurre"><b>Bon à savoir</b><ul style="padding-left:18px;margin:8px 0 0" data-nogloss>${k.tips.map(t => `<li class="small">${esc(t)}</li>`).join('')}</ul></div>
-      <div class="card tint-lavande"><b>Répète la scène</b><p class="small" style="margin:4px 0 10px" data-nogloss>${esc(k.scenario.sub)} · Goal: ${esc(k.scenario.goal)}</p>
+      <div class="card tint-lavande"><b>Répète la scène</b><p class="small" style="margin:4px 0 10px" data-nogloss>${esc(k.scenario.sub)} · Objetivo: ${esc(k.scenario.goal)}</p>
         <div class="grid2"><a class="btn" href="#/convo/${k.scenario.id}">💬 Discuter</a><a class="btn soft" href="#/convo/${k.scenario.id}/appel">📞 Appel</a></div></div>
       <button class="btn small ghost" id="del" style="color:var(--framboise)">Supprimer ce kit</button>`, 'lessons');
     $('#addall').onclick = () => { let n = 0; k.phrases.forEach((v, i) => { if (st.addCard({ id: `kt:${k.id}:${i}`, fr: v.fr, en: v.en, note: v.note, reg: v.reg || 1 }, 'kit')) n++; }); toast(`${n} ajouté${n > 1 ? 's' : ''}`); };
@@ -687,7 +707,7 @@ function viewKit(id) {
     return;
   }
   render(`${topBar('Kit situation', '#/lessons')}
-    <p class="muted" style="margin:-6px 0 14px" data-nogloss>Got something coming up? Describe it (any language). Pote builds you a 10-minute kit: phrases you'll need, questions you'll get, tips, and a role-play to rehearse. Saved for offline.</p>
+    <p class="muted" style="margin:-6px 0 14px" data-nogloss>¿Se viene algo? Descríbelo (en cualquier idioma). Pote te arma un kit de 10 minutos: frases que vas a necesitar, preguntas que te van a hacer, tips y una simulación para ensayar. Se guarda para usarlo sin conexión.</p>
     <div class="card">
       <label class="field"><span>C'est quoi, la situation ?</span><textarea id="sit" style="min-height:80px" placeholder="ex : dîner chez des amis français samedi / I'm meeting my partner's parents / entretien d'embauche en visio"></textarea></label>
       <label class="field"><span>Quand ? (optionnel)</span><input type="text" id="when" placeholder="samedi soir, en mars…"></label>
@@ -697,7 +717,7 @@ function viewKit(id) {
   $$('[data-go]').forEach(b => b.onclick = () => location.hash = b.dataset.go);
   $('#mk').onclick = async () => {
     const sit = $('#sit').value.trim(); if (!sit) return $('#sit').focus();
-    const btn = $('#mk'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Pote prépare ton kit…';
+    const btn = $('#mk'); busy(btn, 'Pote prépare ton kit…');
     try {
       const r = await ai.genKit(sit, $('#when').value.trim(), st.currentCefr());
       const kid = uid();
@@ -718,18 +738,18 @@ function viewEcoute() {
   const pickId = sessionStorage.getItem('ecsrc') || log.src;
   const src = SOURCES.find(x => x.id === pickId) || pool[di % pool.length];
   render(`${topBar('Écoute du jour', '#/lessons')}
-    <p class="muted" style="margin:-6px 0 14px" data-nogloss>Real French at real speed, one clip of a minute or less. You don't have to understand everything; the goal is getting used to how people actually talk.</p>
+    <p class="muted" style="margin:-6px 0 14px" data-nogloss>Francés de verdad a velocidad real, un clip de un minuto o menos. No tienes que entender todo; la idea es acostumbrarte a cómo habla la gente de verdad.</p>
     <div class="card tint-peche">
       <div class="row between"><span class="tiny">Aujourd'hui</span><span class="chip ${src.kind === 'apprenants' ? 'sage' : 'ciel'}">${src.kind === 'apprenants' ? 'pour apprenants' : 'vrais Français'}</span></div>
       <h2 style="margin:4px 0 2px">${esc(src.name)}</h2><p class="small muted" style="margin:0 0 10px" data-nogloss>${esc(src.what)} · ${esc(src.lvl)}</p>
       <a class="btn block" id="open" href="${esc(src.url)}" target="_blank" rel="noopener">▶ Ouvrir les Shorts</a>
-      <p class="small muted" style="margin:8px 0 0" data-nogloss>Opens the channel's Shorts in YouTube: clips of 60 s or less. Pick any one that looks fun.</p>
+      <p class="small muted" style="margin:8px 0 0" data-nogloss>Abre los Shorts del canal en YouTube: clips de 60 s o menos. Elige el que se vea divertido.</p>
     </div>
     <div class="card"><b>Comment écouter</b><ol class="small" style="padding-left:18px;margin:8px 0 0" data-nogloss>
-      <li>Watch one clip <b>without captions</b>. Catch what you can.</li>
-      <li>Watch it again <b>with captions on</b> (⋯ → Captions). Spot what you missed.</li>
-      <li>Come back here and write down what you got.</li></ol>
-      <p class="small muted" style="margin:10px 0 0" data-nogloss>Listen for: ${esc(src.listen)}</p></div>
+      <li>Ve un clip <b>sin subtítulos</b>. Agarra lo que puedas.</li>
+      <li>Velo otra vez <b>con subtítulos</b> (⋯ → Subtítulos). Fíjate en lo que se te fue.</li>
+      <li>Regresa aquí y anota lo que entendiste.</li></ol>
+      <p class="small muted" style="margin:10px 0 0" data-nogloss>Pon atención a: ${esc(src.listen)}</p></div>
     <div class="card"><b>T'as compris quoi ?</b>
       <label class="field" style="margin-top:8px"><span>Qui parle, de quoi ? (en français si tu peux)</span><textarea id="gist" style="min-height:70px">${esc(log.gist || '')}</textarea></label>
       <label class="field"><span>Des mots ou expressions entendus</span><input type="text" id="words" value="${esc(log.words || '')}" placeholder="ex : genre, du coup, chelou"></label>
@@ -739,7 +759,7 @@ function viewEcoute() {
     <div class="card" style="padding:4px 14px">${SOURCES.filter(x => x.id !== src.id).map(x => `<div class="list-row" data-src="${x.id}"><div class="ico" style="background:${x.kind === 'apprenants' ? 'var(--sauge)' : 'var(--bleu-soft)'}">▶</div><div class="meta"><b>${esc(x.name)}</b><span data-nogloss>${esc(x.what)} · ${esc(x.lvl)}</span></div></div>`).join('')}</div>
     <div class="card flat"><b class="small">Un sujet précis ?</b>
       <div class="row" style="margin-top:8px"><input type="text" id="topic" placeholder="ex : la bouffe, le foot, Paris"><button class="btn bleu" id="tsearch">→</button></div>
-      <p class="small muted" style="margin:6px 0 0" data-nogloss>Searches YouTube for French videos under 4 minutes.</p></div>
+      <p class="small muted" style="margin:6px 0 0" data-nogloss>Busca en YouTube videos en francés de menos de 4 minutos.</p></div>
     ${Object.keys(s.ecoute || {}).length ? `<p class="small muted" style="text-align:center">${Object.keys(s.ecoute).length} écoute${Object.keys(s.ecoute).length > 1 ? 's' : ''} au total</p>` : ''}`, 'lessons');
   const save = () => {
     const gist = $('#gist').value.trim(), words = $('#words').value.trim();
@@ -776,10 +796,10 @@ function viewDialogue(id) {
   let k = 0, pts = 0;
   const log = [];
   render(`${topBar(esc(d.title), '#/lessons#offline')}
-    <div class="card tint-sauge flat" style="margin-top:-6px"><div class="small" data-nogloss>${esc(d.sub)}. Try your own answer first (optional), then pick the most natural one.</div></div>
+    <div class="card tint-sauge flat" style="margin-top:-6px"><div class="small" data-nogloss>${esc(d.sub)}. Primero intenta tu propia respuesta (opcional), luego elige la más natural.</div></div>
     <div class="chat static" id="chat"></div><div id="act"></div>`, null);
   const chat = $('#chat'), act = $('#act');
-  const them = (fr, en) => { chat.insertAdjacentHTML('beforeend', `<div class="bubble them"><span class="txt">${esc(fr)}</span><div class="acts"><button data-say="${esc(fr)}">▶ Écouter</button>${en ? `<button class="enb">EN</button>` : ''}</div>${en ? `<div class="tr hidden">${esc(en)}</div>` : ''}</div>`); const b = chat.lastElementChild.querySelector('.enb'); if (b) b.onclick = () => b.closest('.bubble').querySelector('.tr').classList.toggle('hidden'); speak(fr, { auto: true }); };
+  const them = (fr, en) => { chat.insertAdjacentHTML('beforeend', `<div class="bubble them"><span class="txt">${esc(fr)}</span><div class="acts"><button data-say="${esc(fr)}">▶ Écouter</button>${en ? `<button class="enb">ES</button>` : ''}</div>${en ? `<div class="tr hidden">${esc(en)}</div>` : ''}</div>`); const b = chat.lastElementChild.querySelector('.enb'); if (b) b.onclick = () => b.closest('.bubble').querySelector('.tr').classList.toggle('hidden'); speak(fr, { auto: true }); };
   const me = fr => chat.insertAdjacentHTML('beforeend', `<div class="bubble me">${esc(fr)}</div>`);
   const step = () => {
     const x = d.steps[k];
@@ -863,7 +883,7 @@ function viewVerbs(which) {
       <div class="card"><table class="conj"><tr><th></th><th>présent</th><th>passé composé</th><th>futur proche</th></tr>
       ${PRON.map((p, i) => `<tr><td class="muted">${i === 2 ? 'il/elle/on' : i === 5 ? 'ils/elles' : p}</td>${['pres', 'pc', 'fp'].map(t => `<td>${esc(conj(v, i, t).replace(/^(je |j'|tu |il |nous |vous |ils )/, m => m === "j'" ? "j'" : ''))}</td>`).join('')}</tr>`).join('')}</table></div>
       <div class="card tint-beurre"><div class="row"><b style="flex:1">${esc(v.ex)}</b>${speakBtn(v.ex)}</div>
-      <p class="small muted" style="margin:6px 0 0" data-nogloss>Passé composé with <b>${v.aux}</b>${v.aux === 'être' ? ': the past participle agrees like an adjective (elle est allée, ils sont allés).' : '.'}</p></div>`, 'lessons');
+      <p class="small muted" style="margin:6px 0 0" data-nogloss>Passé composé con <b>${v.aux}</b>${v.aux === 'être' ? ': el participio concuerda como un adjetivo (elle est allée, ils sont allés).' : '.'}</p></div>`, 'lessons');
     return;
   }
   if (which === 'go') return verbRound();
@@ -872,7 +892,7 @@ function viewVerbs(which) {
   const tried = Object.values(vs).reduce((a, r) => a + r.n, 0);
   const tsel = s.verbTenses || ['pres', 'pc', 'fp'];
   render(`${topBar('Verb gym', '#/lessons')}
-    <p class="muted" style="margin:-6px 0 14px" data-nogloss>20 verbs carry most conversations. 60 seconds, as many forms as you can. Accents optional. Misses become cards.</p>
+    <p class="muted" style="margin:-6px 0 14px" data-nogloss>20 verbos sostienen casi todas las conversaciones. 60 segundos, todas las formas que puedas. Acentos opcionales. Los fallos se vuelven tarjetas.</p>
     <div class="card">
       <b>Temps</b><div class="chips" style="margin-top:8px">${Object.entries(TENSES).map(([k, t]) => `<button class="chip-toggle ${tsel.includes(k) ? 'on' : ''}" data-t="${k}">${t.fr}<small>${esc(t.en)}</small></button>`).join('')}</div>
       <button class="btn block" style="margin-top:14px" id="go">C'est parti · 60 s</button>
@@ -926,7 +946,7 @@ function verbRound() {
     update(x => { x.verbBest = best; }); st.tick();
     render(`<div style="text-align:center;padding-top:40px"><div class="tricolore" style="margin:0 auto 18px"></div>
       <h1>${score} <em class="fancy">en 60 s</em></h1><p class="muted">${tries} essais${rec ? ' · nouveau record !' : ` · record : ${best}`}</p></div>
-      ${missed.length ? `<div class="card"><b>À retravailler</b>${missed.slice(0, 8).map(m => `<div class="fix row"><span style="flex:1"><b>${esc(conj(m.v, m.i, m.t))}</b> <span class="small muted">· ${esc(m.v.en)} · ${TENSES[m.t].fr}</span></span>${speakBtn(conj(m.v, m.i, m.t))}</div>`).join('')}<p class="small muted" style="margin:8px 0 0" data-nogloss>These are in your deck now, to practise saying.</p></div>` : ''}
+      ${missed.length ? `<div class="card"><b>À retravailler</b>${missed.slice(0, 8).map(m => `<div class="fix row"><span style="flex:1"><b>${esc(conj(m.v, m.i, m.t))}</b> <span class="small muted">· ${esc(m.v.en)} · ${TENSES[m.t].fr}</span></span>${speakBtn(conj(m.v, m.i, m.t))}</div>`).join('')}<p class="small muted" style="margin:8px 0 0" data-nogloss>Ya están en tu mazo, para practicar decirlos.</p></div>` : ''}
       <div class="stack" style="max-width:300px;margin:0 auto"><button class="btn block" id="again">Encore 60 s</button><a class="btn block soft" href="#/verbs">Retour</a></div>`, 'lessons');
     $('#again').onclick = () => verbRound();
   }, 200);
@@ -1046,7 +1066,7 @@ function viewRead(id) {
         <div class="para-en hidden" id="tr${i}">${esc(p.en)}</div></div>`).join('')}
     </div>
     <div class="card tint-beurre"><b>T'as compris ?</b>
-      ${r.quiz.map((q, qi) => `<div style="margin-top:14px"><div>${esc(q.q)}</div><div class="options" data-q="${qi}">${q.options.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join('')}</div></div>`).join('')}
+      ${r.quiz.map((q, qi) => `<div style="margin-top:14px"><div>${esc(q.q)}</div><div class="options" data-q="${qi}">${q.options.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join('')}${IDK}</div></div>`).join('')}
       <div id="qres" style="margin-top:12px"></div>
     </div>`, 'lessons');
   $$('[data-tr]').forEach(b => b.onclick = () => $('#tr' + b.dataset.tr).classList.toggle('hidden'));
@@ -1061,15 +1081,19 @@ function viewRead(id) {
   let answered = 0, right = 0;
   $$('.options').forEach(box => {
     const q = r.quiz[+box.dataset.q];
-    $$('.opt', box).forEach(b => b.onclick = () => {
-      const ok = +b.dataset.i === q.a; answered++; if (ok) right++;
+    const pickOpt = b => {
+      const ok = !!b && +b.dataset.i === q.a; answered++; if (ok) right++;
       $$('.opt', box).forEach(o => { o.disabled = true; if (+o.dataset.i === q.a) o.classList.add('right'); });
-      if (!ok) b.classList.add('wrong');
+      const k = $('[data-idk]', box); k.disabled = true; if (!b) k.classList.add('chosen');
+      if (b && !ok) b.classList.add('wrong');
+      st.logAnswer({ type: 'read', mode: b ? 'choice' : 'idk', id: r.id, ok, q: q.q, a: b ? q.options[+b.dataset.i] : IDK_SAID });
       if (answered === r.quiz.length) {
         update(s => { s.done[r.id] = Date.now(); }); st.tick(3);
         $('#qres').innerHTML = `<div class="feedback ${right === answered ? 'good' : 'mid'}"><b>${right}/${answered}</b> ${right === answered ? 'Nickel !' : 'Relis les paragraphes en touchant les mots soulignés.'}</div>`;
       }
-    });
+    };
+    $$('.opt', box).forEach(b => b.onclick = () => pickOpt(b));
+    $('[data-idk]', box).onclick = () => pickOpt(null);
   });
 }
 
@@ -1116,10 +1140,27 @@ function distractors(c, n = 2) {
   }
   return out;
 }
-function meaningDistractors(c, n = 2) {
-  const used = new Set([fold(c.en)]), out = [];
-  for (const x of shuffle([...ALL_VOCAB, ...Object.values(S().cards).filter(x => x.kind !== 'fix')])) { const e = String(x.en || ''); if (!e || used.has(fold(e))) continue; used.add(fold(e)); out.push(e); if (out.length >= n) break; }
-  return out;
+// Wrong meanings that can't be ruled out by length or by one familiar word: Pote's near misses for this card
+// (same sentence, one or two details changed) when it has them, else lookalikes from the deck: similar length
+// and shape, sharing words with the right answer. 3 wrong + the right one.
+const words = t => fold(t).split(' ').filter(w => w.length > 2);
+const isEs = x => !x.kind || x.lang === 'es' || !!x.enDone; // built-in lists are Spanish; old deck cards until moved over
+function lookalikes(target, pool, n, seen = new Set()) {
+  const L = Math.max(4, String(target).length), W = new Set(words(target)), slash = / \/ /.test(target), q = /\?\s*$/.test(target);
+  seen = new Set([fold(target), ...seen]);
+  const scored = [];
+  for (const e of pool) {
+    const f = fold(e); if (!e || !f || seen.has(f)) continue; seen.add(f);
+    const shared = words(e).filter(w => W.has(w)).length;
+    scored.push([Math.abs(e.length - L) / L - shared * 0.25 + (/ \/ /.test(e) !== slash ? 0.3 : 0) + (/\?\s*$/.test(e) !== q ? 0.3 : 0) + Math.random() * 0.25, e]);
+  }
+  return scored.sort((a, b) => a[0] - b[0]).slice(0, n).map(x => x[1]);
+}
+function meaningDistractors(c, n = 3) {
+  const alt = (c.alt || []).filter(a => fold(a) && fold(a) !== fold(c.en)).slice(0, 2);
+  const es = isEs(c);
+  const pool = [...(es ? ALL_VOCAB : []), ...Object.values(S().cards).filter(x => x.kind !== 'fix' && x.id !== c.id && isEs(x) === es)].map(x => String(x.en || ''));
+  return [...alt, ...lookalikes(c.en, pool, n - alt.length, new Set(alt.map(fold)))];
 }
 function pickMode(c) {
   const modes = [];
@@ -1154,12 +1195,12 @@ function exercise(el, c, mode, typed, onGrade, next, scheduled = false) {
   // Options look alike (same capital letter or not), so the case never gives the answer away.
   const capFirst = gap ? !gap.before.trim() : /^[A-ZÀ-Ý]/.test(answerText);
   const likeAnswer = o => { const f = o.charAt(0); return (capFirst ? f.toUpperCase() : f.toLowerCase()) + o.slice(1); };
-  const opts = mode === 'meaning' ? shuffle([c.en, ...meaningDistractors(c)]) : shuffle([answerText, ...distractors(c).map(likeAnswer)]);
+  const opts = mode === 'meaning' ? shuffle([c.en, ...meaningDistractors(c)]) : shuffle([answerText, ...distractors(c, 3).map(likeAnswer)]);
   const right = mode === 'meaning' ? c.en : answerText;
   el.innerHTML = `<div class="row between">${regChip(c.reg || 1)}<span class="tiny">${typed ? 'Écris-le' : 'Choisis'}</span></div>${prompt}
     ${typed ? `<input id="ans" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="${mode === 'translate' ? 'En français…' : 'Ce qui manque…'}">
       <div class="next-bar" id="reveal"><button class="btn block">Vérifier</button></div>`
-    : `<div class="options">${opts.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join('')}</div>`}
+    : `<div class="options">${opts.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join('')}${IDK}</div>`}
     <div id="fb"></div><div class="next-bar hidden" id="nb"><button class="btn block">Suivant</button></div>`;
   if (mode === 'meaning') speak(c.fr, { auto: true });
   let done = false;
@@ -1185,15 +1226,21 @@ function exercise(el, c, mode, typed, onGrade, next, scheduled = false) {
     $('#reveal button', el).onclick = go;
     $('#ans', el).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
   } else {
+    const lock = () => { $$('.opt', el).forEach(o => { o.disabled = true; if (opts[+o.dataset.i] === right) o.classList.add('right'); }); const k = $('[data-idk]', el); if (k) k.disabled = true; };
     $$('.opt', el).forEach(b => b.onclick = () => {
       const ok = opts[+b.dataset.i] === right;
-      $$('.opt', el).forEach(o => { o.disabled = true; if (opts[+o.dataset.i] === right) o.classList.add('right'); });
+      lock();
       if (!ok) b.classList.add('wrong');
       finishWith(ok ? 2 : 0, ok ? '' : opts[+b.dataset.i]);
     });
+    $('[data-idk]', el).onclick = e => { lock(); e.currentTarget.classList.add('chosen'); finishWith(0, IDK_SAID); };
   }
 }
 
+// "Je sais pas" on every multiple choice: if you don't know, say so instead of guessing. It counts as not known
+// (the card comes back soon, the quiz scores it wrong) so a lucky guess never looks like learning.
+const IDK = '<button class="idk" data-idk>🤷 Je sais pas</button>';
+const IDK_SAID = 'je sais pas';
 // A mistake card is a tiny lesson, never "fix your fragment":
 //  first time (or after a miss): learn it (meaning, rule, examples), then pick it in a new sentence;
 //  after that: say it yourself from an English sentence.
@@ -1226,18 +1273,21 @@ function fixLesson(c, el, next, grades, showGrades, bind) {
         <p class="small muted" style="margin:0 0 6px">À toi : lequel va dans le trou ?</p>
         <div class="fix-ctx" style="margin:0">« ${esc(g.before)}<span class="blank">______</span>${esc(g.after)} »</div>
         <div class="small" style="margin:2px 0 4px">${esc(g.en)}</div>
-        <div class="options">${opts.map(x => `<button class="opt" data-k="${x.k}">${esc(x.o)}</button>`).join('')}</div>
+        <div class="options">${opts.map(x => `<button class="opt" data-k="${x.k}">${esc(x.o)}</button>`).join('')}${IDK}</div>
       </div>
       <div id="fb"></div>${mistakeWhere(c)}
       <div class="next-bar hidden" id="nb"><button class="btn block">Suivant</button></div>`;
     let ok = false;
-    $$('.opt', el).forEach(b => b.onclick = () => {
-      ok = b.dataset.k === '0';
+    const pickOpt = b => {
+      ok = !!b && b.dataset.k === '0';
       $$('.opt', el).forEach(o => { o.disabled = true; if (o.dataset.k === '0') o.classList.add('right'); });
-      if (!ok) b.classList.add('wrong');
+      const k = $('[data-idk]', el); k.disabled = true; if (!b) k.classList.add('chosen');
+      if (b && !ok) b.classList.add('wrong');
       $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'mid'}"><b>${ok ? 'Oui !' : 'Pas tout à fait.'}</b><div class="row"><div class="natural" style="flex:1">${esc(g.before)}<b>${esc(c.fr)}</b>${esc(g.after)}</div>${speakBtn(full)}</div>${ok ? '<div class="small muted">La prochaine fois, tu le diras toi-même.</div>' : '<div class="small muted">On le revoit dans 10 minutes.</div>'}</div>`;
       speak(full); $('#nb', el).classList.remove('hidden');
-    });
+    };
+    $$('.opt', el).forEach(b => b.onclick = () => pickOpt(b));
+    $('[data-idk]', el).onclick = () => pickOpt(null);
     $('#nb button', el).onclick = () => { st.review(c.id, ok ? 2 : 0); next(ok, { mode: 'pick', q: full }); };
     return;
   }
@@ -1304,15 +1354,18 @@ function viewGrammar(id) {
   render(`
     ${topBar('Grammaire de poche', '#/lessons')}
     <div class="card"><h2>${esc(g.title)}</h2><p class="muted small" style="margin:4px 0 0">${esc(g.hook)}</p><div class="grammar-body">${g.body}</div></div>
-    ${g.quiz.map((q, qi) => `<div class="card tint-beurre"><b>${esc(q.q)}</b><div class="options" data-q="${qi}">${q.options.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join('')}</div></div>`).join('')}`, 'lessons');
+    ${g.quiz.map((q, qi) => `<div class="card tint-beurre"><b>${esc(q.q)}</b><div class="options" data-q="${qi}">${q.options.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join('')}${IDK}</div></div>`).join('')}`, 'lessons');
   let n = 0;
   $$('.options').forEach(box => {
     const q = g.quiz[+box.dataset.q];
-    $$('.opt', box).forEach(b => b.onclick = () => {
+    const pickOpt = b => {
       $$('.opt', box).forEach(o => { o.disabled = true; if (+o.dataset.i === q.a) o.classList.add('right'); });
-      if (+b.dataset.i !== q.a) b.classList.add('wrong');
+      const k = $('[data-idk]', box); k.disabled = true; if (!b) k.classList.add('chosen');
+      if (b && +b.dataset.i !== q.a) b.classList.add('wrong');
       if (++n === g.quiz.length) { update(s => { s.done[g.id] = Date.now(); }); st.tick(); }
-    });
+    };
+    $$('.opt', box).forEach(b => b.onclick = () => pickOpt(b));
+    $('[data-idk]', box).onclick = () => pickOpt(null);
   });
 }
 
@@ -1324,7 +1377,7 @@ function viewConvo(id) {
   let sugg = [], busy = false, call = location.hash.endsWith('/appel'), listening = false;
   render(`
     ${topBar(esc(sc.title), '#/lessons#convos')}
-    <div class="card tint-lavande flat" style="margin-top:-6px"><div class="small"><b>Ton objectif :</b> ${esc(sc.goal)}</div><div class="small muted" style="margin-top:4px">Écris comme tu peux, même en mélangeant. Touche « EN » pour traduire.</div></div>
+    <div class="card tint-lavande flat" style="margin-top:-6px"><div class="small"><b>Ton objectif :</b> ${esc(sc.goal)}</div><div class="small muted" style="margin-top:4px">Écris comme tu peux, même en mélangeant. Touche « ES » pour traduire.</div></div>
     ${ai.online() ? '' : `<div class="card tint-beurre flat"><b>✈️ Hors ligne</b><p class="small" style="margin:4px 0 0">Les conversations ont besoin d'internet. En attendant : lis <a href="#/read/r4">le groupe WhatsApp</a>, fais une session de 5 min, ou écris un brouillon (corrigé à l'atterrissage).</p></div>`}
     <div class="chat" id="chat"></div>
     <div class="composer"><div class="inner">
@@ -1336,7 +1389,7 @@ function viewConvo(id) {
   const chat = $('#chat');
   const draw = () => {
     chat.innerHTML = turns.map((t, i) => t.who === 'them'
-      ? `<div class="bubble them ${call ? 'blur' : ''}"><span class="txt">${esc(t.text)}</span><div class="acts"><button data-say="${esc(t.text)}">▶ Écouter</button>${t.en ? `<button data-en="${i}">EN</button>` : ''}</div><div class="tr hidden" id="en${i}">${esc(t.en)}</div></div>`
+      ? `<div class="bubble them ${call ? 'blur' : ''}"><span class="txt">${esc(t.text)}</span><div class="acts"><button data-say="${esc(t.text)}">▶ Écouter</button>${t.en ? `<button data-en="${i}">ES</button>` : ''}</div><div class="tr hidden" id="en${i}">${esc(t.en)}</div></div>`
       : `<div class="bubble me">${esc(t.text)}</div>${t.corr ? `<div class="tipnote">💡 <b>${esc(t.corr.fixed)}</b><br><span class="small">${esc(t.corr.why)}</span></div>` : ''}`).join('')
       + (busy ? `<div class="bubble them"><span class="typing"><i></i><i></i><i></i></span></div>` : '');
     $$('[data-en]', chat).forEach(b => b.onclick = () => $('#en' + b.dataset.en).classList.toggle('hidden'));
@@ -1405,57 +1458,79 @@ function viewConvo(id) {
 }
 
 // ================= BILAN (weekly assessment)
-function viewBilan() {
+// Every answer is saved on the phone as you go (s.bilanDraft), so leaving, a crash, a reload or no signal
+// never loses the quiz: opening it again picks up where you were. At the end the automatic parts are scored
+// on the phone at once; the written part goes to Pote in the background (with a time limit) and the result
+// page fills in when it's back, or as soon as there's signal.
+function newBilanDraft() {
   const reading = pick(READINGS.filter(r => r.paras.length <= 4));
-  const steps = [];
-  steps.push({ kind: 'intro' });
-  // listening: adaptive 4 items
-  for (let k = 0; k < 4; k++) steps.push({ kind: 'listen', k });
-  const vocabPool = shuffle(ALL_VOCAB.filter(v => v.reg <= 4));
-  vocabPool.slice(0, 5).forEach(v => steps.push({ kind: 'vocab', v }));
-  // Your own words: things you missed lately, else cards you've been learning (typed, English → French).
+  const steps = [{ kind: 'intro' }];
+  for (let k = 0; k < 4; k++) steps.push({ kind: 'listen', k }); // adaptive
+  shuffle(ALL_VOCAB.filter(v => v.reg <= 4)).slice(0, 5).forEach(v => steps.push({ kind: 'vocab', id: v.id }));
+  // Your own words: things you missed lately, else cards you've been learning (typed, Spanish → French).
   const mine = [...st.recentMisses(), ...shuffle(Object.values(S().cards).filter(c => c.kind !== 'fix' && c.reps))].filter((c, i, a) => a.findIndex(x => x.id === c.id) === i).slice(0, 4);
-  mine.forEach(c => steps.push({ kind: 'mine', c }));
-  steps.push({ kind: 'read', r: reading });
-  [1, 2, 3].forEach(l => steps.push({ kind: 'prod', item: pick(SAY.filter(x => x.lvl === l)) }));
+  mine.forEach(c => steps.push({ kind: 'mine', id: c.id }));
+  steps.push({ kind: 'read', id: reading.id });
+  [1, 2, 3].forEach(l => steps.push({ kind: 'prod', id: pick(SAY.filter(x => x.lvl === l)).id }));
   steps.push({ kind: 'free', prompt: pick(WRITE_PROMPTS) });
-  const R = { mine: [], listen: [], vocab: [], read: { correct: 0, total: reading.quiz.length }, prod: [], free: null };
-  let i = 0, lvl = 2;
-  const usedListen = new Set();
-  const go = () => { i++; i < steps.length ? step() : grade(); };
-  const head = () => `<div class="top"><a class="back" href="#/me" aria-label="Quitter">${I.back}</a><div class="progress"><i style="width:${(i / steps.length) * 100}%"></i></div><span class="small muted">${i}/${steps.length - 1}</span></div>`;
-  const mcq = (q, options, a, cb) => `<div class="options">${options.map((o, k) => `<button class="opt" data-k="${k}">${esc(o)}</button>`).join('')}</div>`;
-  const bindMcq = (a, cb) => $$('.opt').forEach(b => b.onclick = () => {
-    $$('.opt').forEach(o => { o.disabled = true; if (+o.dataset.k === a) o.classList.add('right'); });
-    const ok = +b.dataset.k === a; if (!ok) b.classList.add('wrong');
-    setTimeout(() => cb(ok), 700);
-  });
+  return { started: Date.now(), steps, i: 0, qi: 0, lvl: 2, usedListen: [], typing: null,
+    R: { mine: [], listen: [], vocab: [], read: { correct: 0, total: reading.quiz.length }, prod: [], free: null } };
+}
+function viewBilan() {
+  const old = S().bilanDraft;
+  const D = old && old.steps?.length && Date.now() - old.started < 4 * 864e5 ? old : newBilanDraft();
+  const save = () => update(s => { s.bilanDraft = D; });
+  save();
+  const { steps, R } = D;
+  const go = () => { D.i++; D.qi = 0; D.typing = null; save(); D.i < steps.length ? step() : finish(); };
+  const head = () => `<div class="top"><a class="back" href="#/me" aria-label="Quitter">${I.back}</a><div class="progress"><i style="width:${(D.i / steps.length) * 100}%"></i></div><span class="small muted">${D.i}/${steps.length - 1}</span></div>`;
+  const mcq = (q, options) => `<div class="options">${options.map((o, k) => `<button class="opt" data-k="${k}">${esc(o)}</button>`).join('')}${IDK}</div>`;
+  const bindMcq = (a, cb) => {
+    let done = false;
+    const pickOpt = b => {
+      if (done) return; done = true;
+      $$('.opt').forEach(o => { o.disabled = true; if (+o.dataset.k === a) o.classList.add('right'); });
+      const k = $('[data-idk]'); if (k) { k.disabled = true; if (!b) k.classList.add('chosen'); }
+      const ok = !!b && +b.dataset.k === a; if (b && !ok) b.classList.add('wrong');
+      setTimeout(() => cb(ok, !b), b ? 700 : 1100);
+    };
+    $$('.opt').forEach(b => b.onclick = () => pickOpt(b));
+    const k = $('[data-idk]'); if (k) k.onclick = () => pickOpt(null);
+  };
   const step = () => {
-    const s = steps[i];
+    const s = steps[D.i];
     if (s.kind === 'intro') {
+      const nMine = steps.filter(x => x.kind === 'mine').length;
       render(`${topBar('Le Bilan', '#/me')}
         <div class="card tint-ciel"><h2>Ton check-in de la semaine</h2><p>~8 minutes. Écoute, vocabulaire, lecture, et un peu d'écriture. Pas de stress : ça sert juste à adapter tes exercices.</p>
-        <ul class="small" style="padding-left:18px"><li>4 écoutes</li><li>5 expressions</li>${mine.length ? `<li>${mine.length} de tes propres mots</li>` : ''}<li>1 petit texte</li><li>3 phrases à traduire + 1 à écrire</li></ul>
+        <ul class="small" style="padding-left:18px"><li>4 écoutes</li><li>5 expressions</li>${nMine ? `<li>${nMine} de tes propres mots</li>` : ''}<li>1 petit texte</li><li>3 phrases à traduire + 1 à écrire</li></ul>
+        <p class="small muted" data-nogloss>Si no sabes una respuesta, toca « 🤷 Je sais pas » en vez de adivinar. Cada respuesta se guarda al momento: puedes salir y retomarlo, incluso sin conexión.</p>
         ${ai.hasKey() ? '' : '<p class="small"><b>Sans clé API</b>, seules les parties automatiques seront notées.</p>'}
         <button class="btn block" id="start">C'est parti</button></div>`, null);
       $('#start').onclick = () => { speak(' '); go(); };
     } else if (s.kind === 'listen') {
-      const pool = LISTEN.filter(x => x.lvl === lvl && !usedListen.has(x.id));
-      const x = pick(pool.length ? pool : LISTEN.filter(x => !usedListen.has(x.id))); usedListen.add(x.id);
-      const opts = shuffle([x, ...shuffle(LISTEN.filter(y => y.id !== x.id)).slice(0, 2)]);
+      const used = new Set(D.usedListen);
+      const pool = LISTEN.filter(x => x.lvl === D.lvl && !used.has(x.id));
+      const x = pick(pool.length ? pool : LISTEN.filter(x => !used.has(x.id)));
+      const opts = shuffle([x.en, ...lookalikes(x.en, LISTEN.filter(y => y.id !== x.id).map(y => y.en), 3)]);
       render(`${head()}<div class="card drill"><span class="chip sage" style="align-self:flex-start">Écoute · ${s.k + 1}/4</span>
         <p>Écoute et choisis le sens.</p><div class="row"><button class="btn bleu" id="p">${I.play.replace('<svg', '<svg width="18" height="18"')} Écouter</button><button class="btn soft small" id="ps">Lentement</button></div>
-        ${mcq('', opts.map(o => o.en))}</div>`, null);
+        ${mcq('', opts)}</div>`, null);
       $('#p').onclick = () => speak(x.fr); $('#ps').onclick = () => speak(x.fr, { rate: 0.65 });
       speak(x.fr, { auto: true });
-      bindMcq(opts.indexOf(x), ok => { R.listen.push({ lvl: x.lvl, ok }); st.logAnswer({ type: 'bilan', mode: 'listen', id: x.id, ok, q: x.fr }); lvl = Math.max(1, Math.min(3, lvl + (ok ? 1 : -1))); go(); });
+      bindMcq(opts.indexOf(x.en), (ok, idk) => {
+        D.usedListen.push(x.id); R.listen.push({ lvl: x.lvl, ok }); D.lvl = Math.max(1, Math.min(3, D.lvl + (ok ? 1 : -1)));
+        st.logAnswer({ type: 'bilan', mode: 'listen', id: x.id, ok, q: x.fr, a: idk ? IDK_SAID : '' }); go();
+      });
     } else if (s.kind === 'vocab') {
-      const v = s.v; const opts = shuffle([v, ...shuffle(ALL_VOCAB.filter(y => y.id !== v.id)).slice(0, 3)]);
+      const v = byId(s.id); if (!v) return go();
+      const opts = shuffle([v.en, ...lookalikes(v.en, ALL_VOCAB.filter(y => y.id !== v.id).map(y => y.en), 3)]);
       render(`${head()}<div class="card drill"><span class="chip beurre" style="align-self:flex-start">Vocabulaire</span>
-        <div class="big-fr" style="margin:12px 0 4px">${esc(v.fr)}</div><p class="small muted">Ça veut dire…</p>${mcq('', opts.map(o => o.en))}</div>`, null);
-      bindMcq(opts.indexOf(v), ok => { R.vocab.push({ reg: v.reg, ok }); st.logAnswer({ type: 'bilan', mode: 'vocab', id: v.id, ok, q: v.fr }); go(); });
+        <div class="big-fr" style="margin:12px 0 4px">${esc(v.fr)}</div><p class="small muted">Ça veut dire…</p>${mcq('', opts)}</div>`, null);
+      bindMcq(opts.indexOf(v.en), (ok, idk) => { R.vocab.push({ reg: v.reg, ok }); st.logAnswer({ type: 'bilan', mode: 'vocab', id: v.id, ok, q: v.fr, a: idk ? IDK_SAID : '' }); go(); });
     } else if (s.kind === 'mine') {
-      const c = s.c, isFix = c.kind === 'fix', en = isFix ? (c.lesson?.say.en || c.en) : c.en, target = isFix ? (c.lesson?.say.fr || c.fr) : c.fr;
+      const c = S().cards[s.id]; if (!c) return go();
+      const isFix = c.kind === 'fix', en = isFix ? (c.lesson?.say.en || c.en) : c.en, target = isFix ? (c.lesson?.say.fr || c.fr) : c.fr;
       render(`${head()}<div class="card drill"><span class="chip rose" style="align-self:flex-start">Tes mots</span>
         <p class="small muted" style="margin:10px 0 0">Comment tu dis :</p><p class="big-en"><b>${esc(en)}</b></p>
         <input id="a" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="En français…"><div id="fb"></div>
@@ -1464,52 +1539,61 @@ function viewBilan() {
       const fin = () => {
         if (done) return go(); done = true;
         const a = $('#a').value.trim(), g = isFix && c.lesson ? (squash(a).includes(squash(c.fr)) || similarity(target, a) >= 0.8 ? 2 : 0) : gradeTyped(c.fr, a);
-        R.mine.push({ fr: target, en, a, ok: g >= 1 });
+        R.mine.push({ fr: target, en, a, ok: g >= 1 }); save();
         st.logAnswer({ type: 'bilan', mode: 'mine', id: c.id, ok: g >= 1, q: en, a });
         $('#fb').innerHTML = `<div class="feedback ${g === 2 ? 'good' : g ? 'mid' : 'bad'}"><b>${g === 2 ? 'Oui !' : g ? 'Presque.' : 'Pas encore.'}</b> ${esc(target)}</div>`;
         $('#n').textContent = 'Suivant';
       };
       $('#n').onclick = fin; $('#a').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); fin(); } };
     } else if (s.kind === 'read') {
-      const r = s.r; let qi = 0;
+      const r = READINGS.find(x => x.id === s.id); if (!r) return go();
       const drawQ = () => {
+        const q = r.quiz[D.qi];
         render(`${head()}<div class="card"><span class="chip beurre">Lecture</span><h3 style="margin-top:8px">${esc(r.title)}</h3>${r.paras.map(p => `<p class="para" style="font-size:17px">${p.fr}</p>`).join('')}</div>
-          <div class="card tint-beurre"><b>${esc(r.quiz[qi].q)}</b>${mcq('', r.quiz[qi].options)}</div>`, null);
+          <div class="card tint-beurre"><b>${esc(q.q)}</b>${mcq('', q.options)}</div>`, null);
         window.scrollTo(0, 0);
-        bindMcq(r.quiz[qi].a, ok => { if (ok) R.read.correct++; qi++; qi < r.quiz.length ? drawQ() : go(); });
+        bindMcq(q.a, (ok, idk) => {
+          if (ok) R.read.correct++;
+          st.logAnswer({ type: 'bilan', mode: 'read', id: r.id, ok, q: q.q, a: idk ? IDK_SAID : '' });
+          D.qi++; save(); D.qi < r.quiz.length ? drawQ() : go();
+        });
       };
       drawQ();
     } else if (s.kind === 'prod' || s.kind === 'free') {
-      const isFree = s.kind === 'free';
+      const isFree = s.kind === 'free', item = isFree ? null : SAY.find(x => x.id === s.id);
+      if (!isFree && !item) return go();
+      const draft = D.typing?.i === D.i ? D.typing.v : '';
       render(`${head()}<div class="card drill"><span class="chip lavande" style="align-self:flex-start">${isFree ? 'Expression libre' : 'Comment on dit ?'}</span>
-        <p class="big-en"><b>${esc(isFree ? s.prompt : s.item.en)}</b></p>
+        <p class="big-en"><b>${esc(isFree ? s.prompt : item.en)}</b></p>
         ${isFree ? '<p class="small muted" style="margin-top:-6px">3 à 5 phrases. Mélange si tu bloques.</p>' : ''}
-        <textarea id="a" style="min-height:${isFree ? 160 : 90}px" placeholder="En français…"></textarea>
+        <textarea id="a" style="min-height:${isFree ? 160 : 90}px" placeholder="En français…">${esc(draft)}</textarea>
         <div class="next-bar"><button class="btn block" id="n">Suivant</button></div></div>`, null);
-      $('#n').onclick = () => { const a = $('#a').value.trim(); if (isFree) R.free = { prompt: s.prompt, answer: a }; else R.prod.push({ prompt: s.item.en, answer: a, models: s.item.models }); go(); };
+      // What you type is kept too, so nothing is lost if you leave mid-sentence.
+      let t = 0; $('#a').oninput = () => { clearTimeout(t); t = setTimeout(() => { D.typing = { i: D.i, v: $('#a')?.value || '' }; save(); }, 400); };
+      $('#n').onclick = () => { clearTimeout(t); const a = $('#a').value.trim(); if (isFree) R.free = { prompt: s.prompt, answer: a }; else R.prod.push({ prompt: item.en, answer: a, models: item.models }); go(); };
     }
   };
   const pct = arr => arr.length ? Math.round(arr.filter(x => x.ok).length / arr.length * 100) : 0;
-  const grade = async () => {
-    render(`${topBar('Le Bilan', '#/me')}${loading('Pote calcule ton niveau…')}`, null);
-    const objective = { listening: pct(R.listen), vocab: pct([...R.vocab, ...R.mine]), comprehension: Math.round(R.read.correct / R.read.total * 100) };
-    let b = { date: Date.now(), scores: { ...objective, production: null }, cefr: '—', summary: '', top: [], focus: [], items: [] };
-    if (ai.hasKey()) {
-      try {
-        const r = await gradeBilanPayload({ production: R.prod, free: R.free, listen: R.listen, vocab: R.vocab, read: R.read, mine: R.mine });
-        b = { date: Date.now(), ...r };
-      } catch (e) {
-        if (e.code === 'OFFLINE') {
-          b.summary = 'Écoute, vocab et lecture notés. Ta partie écrite sera corrigée dès que t\'as du réseau.';
-          b.pending = { production: R.prod, free: R.free, listen: R.listen, vocab: R.vocab, read: R.read };
-        } else b.summary = 'Correction IA indisponible : ' + e.message;
-      }
-    } else b.summary = 'Parties automatiques seulement (pas de clé API).';
-    update(s => { s.bilans.unshift(b); });
+  // Never waits on Claude: store the result now, grade the written part in the background.
+  const finish = () => {
+    const objective = { listening: pct(R.listen), vocab: pct([...R.vocab, ...R.mine]), comprehension: R.read.total ? Math.round(R.read.correct / R.read.total * 100) : 0 };
+    const key = ai.hasKey();
+    const b = { date: Date.now(), scores: { ...objective, production: null }, cefr: '—', top: [], focus: [], items: [],
+      summary: !key ? 'Parties automatiques seulement (pas de clé API).' : ai.online() ? 'Écoute, vocab et lecture notés. Pote corrige ta partie écrite…' : 'Écoute, vocab et lecture notés. Ta partie écrite sera corrigée dès que t\'as du réseau.',
+      ...(key ? { pending: { production: R.prod, free: R.free, listen: R.listen, vocab: R.vocab, read: R.read, mine: R.mine } } : {}) };
+    update(s => { s.bilans.unshift(b); delete s.bilanDraft; });
     st.tick(5);
     location.hash = '#/bilan/0';
+    if (key) processQueue();
   };
-  step();
+  if (D.i > 0 && D.i < steps.length) {
+    render(`${topBar('Le Bilan', '#/me')}
+      <div class="card tint-ciel"><h2>On reprend ?</h2><p>T'en étais à la question ${D.i} sur ${steps.length - 1}. Tes réponses sont gardées.</p>
+      <button class="btn block" id="resume">Reprendre</button><button class="btn soft block" id="restart" style="margin-top:8px">Recommencer à zéro</button></div>`, null);
+    $('#resume').onclick = () => { speak(' '); step(); };
+    $('#restart').onclick = () => { update(s => { delete s.bilanDraft; }); viewBilan(); };
+  } else if (D.i >= steps.length) finish();
+  else step();
 }
 
 function bars(sc) {
@@ -1524,13 +1608,15 @@ function viewBilanResult(idx) {
     ${topBar('Ton bilan', '#/me')}
     <div class="card tint-ciel"><div class="tiny">${new Date(b.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}</div>
       <div class="row between" style="margin-top:4px"><h1>${esc(b.cefr)}</h1></div><p style="margin:8px 0 14px">${esc(b.summary)}</p>${bars(b.scores)}</div>
-    ${(() => { const prev = S().bilans.slice(+idx + 1).find(x => /[ABC][12]/.test(x.cefr || '')); return prev && gloss.levelNum(b.cefr) > gloss.levelNum(prev.cefr) ? `<div class="card tint-sauge"><b>🎉 Nouveau niveau !</b><p class="small" style="margin:4px 0 0" data-nogloss>${esc(prev.cefr)} → ${esc(b.cefr)}. Some English subtitles just went away: you don't need them anymore.</p></div>` : ''; })()}
+    ${(() => { const prev = S().bilans.slice(+idx + 1).find(x => /[ABC][12]/.test(x.cefr || '')); return prev && gloss.levelNum(b.cefr) > gloss.levelNum(prev.cefr) ? `<div class="card tint-sauge"><b>🎉 Nouveau niveau !</b><p class="small" style="margin:4px 0 0" data-nogloss>${esc(prev.cefr)} → ${esc(b.cefr)}. Algunos subtítulos en español acaban de desaparecer: ya no los necesitas.</p></div>` : ''; })()}
     ${b.top?.length ? `<div class="card"><b>Tes 3 points à travailler</b>${b.top.map(t => `<div class="fix"><b>${esc(t.issue)}</b><div class="small"><span class="o">${esc(t.example)}</span> → <span class="f">${esc(t.fix)}</span></div></div>`).join('')}</div>` : ''}
     ${b.focus?.length ? `<div class="card tint-sauge"><b>Cette semaine</b><ul style="padding-left:18px;margin:8px 0 0">${b.focus.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
-    ${b.pending ? `<div class="card tint-beurre"><b>⏳ Partie écrite en attente</b><p class="small" style="margin:4px 0 10px">Elle sera corrigée automatiquement dès que t'auras du réseau.</p><button class="btn small" id="gradenow" ${ai.online() ? '' : 'disabled'}>Corriger maintenant</button></div>` : ''}
+    ${b.pending ? (bilanGrading === b.date
+      ? `<div class="card tint-beurre" data-since="${bilanGradingSince}"><div class="row" style="gap:10px"><span class="spinner" style="width:18px;height:18px"></span><b>Pote corrige ta partie écrite…</b></div><div class="small muted elapsed" style="margin-top:4px" data-nogloss>0 s</div><p class="small" style="margin:6px 0 0" data-nogloss>Suele tardar 1 o 2 minutos. Tus respuestas ya están guardadas: puedes salir de esta página, se termina sola.</p></div>`
+      : `<div class="card tint-beurre"><b>⏳ Partie écrite en attente</b><p class="small" style="margin:4px 0 10px">${ai.online() ? 'Elle sera corrigée automatiquement.' : 'Elle sera corrigée automatiquement dès que t\'auras du réseau.'}${b.gradeErr ? `<br><span class="muted">Dernier essai : ${esc(b.gradeErr)}</span>` : ''}</p><button class="btn small" id="gradenow" ${ai.online() ? '' : 'disabled'}>Corriger maintenant</button></div>`) : ''}
     ${b.items?.length ? `<div class="card"><b>Tes réponses</b>${b.items.map(x => `<div class="fix"><div class="small muted">${esc(x.prompt)}</div><div>${x.ok ? '✓' : '✗'} ${esc(x.answer || '—')}</div><div class="f small">${esc(x.better)}</div></div>`).join('')}</div>` : ''}
   `, 'me');
-  const gn = $('#gradenow'); if (gn) gn.onclick = async () => { gn.disabled = true; gn.innerHTML = '<span class="spinner"></span>'; await processQueue(true); viewBilanResult(idx); };
+  const gn = $('#gradenow'); if (gn) gn.onclick = async () => { busy(gn); await processQueue(true); viewBilanResult(idx); };
 }
 
 // ================= ME
@@ -1600,7 +1686,7 @@ function costCard(s) {
     ${feats.length ? `<div class="chart-title">Ce mois-ci, par activité</div>
       <table class="trend cost">${feats.map(([k, f]) => `<tr><td>${FEAT_FR[k] || esc(k)}</td><td>${f.calls}×</td><td><b>${usd(f.cost)}</b></td><td class="muted">${usd(f.cost / f.calls)}/appel</td></tr>`).join('')}
       ${older > 0.005 ? `<tr><td class="muted">Avant le suivi détaillé</td><td></td><td>${usd(older)}</td><td></td></tr>` : ''}</table>` : ''}
-    <p class="small muted" style="margin:10px 0 0" data-nogloss>${chat ? `A chat message costs about ${usd(chat.cost / chat.calls).replace(' $', '')} $ (${Math.round(1 / (chat.cost / chat.calls))} messages per dollar). ` : ''}Estimated from the tokens each call reports, at list price. Chat replies and quick drill checks use the cheaper Sonnet model; journal grading, check-ins and kits use Opus. Tap-to-hear and all voices are free (on-device). Your exact bill is on platform.claude.com → Usage.</p>
+    <p class="small muted" style="margin:10px 0 0" data-nogloss>${chat ? `Un mensaje de chat cuesta unos ${usd(chat.cost / chat.calls).replace(' $', '')} $ (${Math.round(1 / (chat.cost / chat.calls))} mensajes por dólar). ` : ''}Estimado con los tokens que reporta cada llamada, a precio de lista. Las respuestas del chat y las revisiones rápidas usan el modelo Sonnet, más barato; la corrección del diario, los check-ins y los kits usan Opus. Tocar para oír y todas las voces son gratis (en el teléfono). Tu factura exacta está en platform.claude.com → Usage.</p>
   </div>`;
 }
 function bindCharts() {
@@ -1615,8 +1701,8 @@ function levelCard(s) {
   return `<div class="card">
     <div class="row between"><b>Ton niveau</b><span class="small muted">${cur ? esc(cur) : 'Pas encore mesuré'}</span></div>
     <div class="ladder">${LADDER.map((l, i) => `<div class="${i + 1 < n ? 'past' : i + 1 === n && cur ? 'now' : ''}"><span>${l}</span></div>`).join('')}</div>
-    <p class="small muted" style="margin:10px 0 0" data-nogloss>Your level comes from <b>Le Bilan</b>, the weekly check-in (~8 min).
-      ${mode === 'auto' ? `English subtitles showing: <b>${r.now}</b>${n < 4 ? `; at ${LADDER[n]} it drops to ${nxt.now}` : ''}.` : mode === 'always' ? 'English subtitles: always on.' : 'English subtitles: off.'}</p>
+    <p class="small muted" style="margin:10px 0 0" data-nogloss>Tu nivel viene de <b>Le Bilan</b>, el check-in semanal (~8 min).
+      ${mode === 'auto' ? `Subtítulos en español visibles: <b>${r.now}</b>${n < 4 ? `; en ${LADDER[n]} bajan a ${nxt.now}` : ''}.` : mode === 'always' ? 'Subtítulos en español: siempre.' : 'Subtítulos en español: apagados.'}</p>
   </div>`;
 }
 function viewMe() {
@@ -1661,7 +1747,7 @@ function viewMe() {
 function notifStats() {
   const n = S().notif; if (!n || !Object.keys(n.recv).length) return '';
   const hs = Object.keys(n.recv).sort((a, b) => a - b);
-  return `<div class="small muted" style="margin-top:8px" data-nogloss>Your response rate by hour: ${hs.map(h => `${h}h ${n.open[h] || 0}/${n.recv[h]}`).join(' · ')}</div>`;
+  return `<div class="small muted" style="margin-top:8px" data-nogloss>Tu tasa de respuesta por hora: ${hs.map(h => `${h}h ${n.open[h] || 0}/${n.recv[h]}`).join(' · ')}</div>`;
 }
 function viewSettings() {
   const s = S().settings;
@@ -1675,8 +1761,8 @@ function viewSettings() {
       <label class="field"><span>Quelques infos sur toi (pour des exemples perso)</span><textarea id="about" style="min-height:80px" placeholder="ex : j'habite en Californie, j'aime le foot américain et la cuisine…">${esc(s.about)}</textarea></label>
       <label class="field"><span>Argot & gros mots dans les exercices</span>
         <select id="slang"><option value="2" ${s.slangLevel == 2 ? 'selected' : ''}>Familier seulement</option><option value="3" ${s.slangLevel == 3 ? 'selected' : ''}>+ argot</option><option value="4" ${s.slangLevel == 4 ? 'selected' : ''}>+ gros mots</option><option value="5" ${s.slangLevel == 5 ? 'selected' : ''}>Tout (même les insultes)</option></select></label>
-      <label class="field"><span>Sous-titres anglais</span>
-        <select id="glossm"><option value="auto" ${(s.gloss || 'auto') === 'auto' ? 'selected' : ''}>Selon mon niveau · based on my level</option><option value="always" ${s.gloss === 'always' ? 'selected' : ''}>Toujours · always</option><option value="never" ${s.gloss === 'never' ? 'selected' : ''}>Jamais · never</option></select></label>
+      <label class="field"><span>Sous-titres espagnols</span>
+        <select id="glossm"><option value="auto" ${(s.gloss || 'auto') === 'auto' ? 'selected' : ''}>Selon mon niveau · según mi nivel</option><option value="always" ${s.gloss === 'always' ? 'selected' : ''}>Toujours · siempre</option><option value="never" ${s.gloss === 'never' ? 'selected' : ''}>Jamais · nunca</option></select></label>
     </div>
     <div class="card">
       <b>Clé API Claude</b>
@@ -1689,11 +1775,11 @@ function viewSettings() {
     <div class="card">
       <b>Voix</b>
       <label class="field" style="margin-top:10px"><span>Voix française</span><select id="voice"><option value="">Automatique (la meilleure)</option>${voices.map(v => `<option value="${esc(voiceKey(v))}" ${voiceKey(v) === selVoice ? 'selected' : ''}>${esc(voiceLabel(v))}</option>`).join('')}</select></label>
-      ${voices.length && !voices.some(v => voiceQuality(v) >= 2) ? `<p class="small muted" style="margin:6px 0 0" data-nogloss>No enhanced voice on this phone yet. For a much more human voice: iPhone Settings → Accessibility → Spoken Content → Voices → French → tap Thomas or Audrey and download the <b>Enhanced</b> or <b>Premium</b> version, then pick it here.</p>` : ''}
+      ${voices.length && !voices.some(v => voiceQuality(v) >= 2) ? `<p class="small muted" style="margin:6px 0 0" data-nogloss>Todavía no hay voz mejorada en este teléfono. Para una voz mucho más humana: Ajustes del iPhone → Accesibilidad → Contenido leído → Voces → Francés → toca Thomas o Audrey y descarga la versión <b>Mejorada</b> o <b>Premium</b>, luego elígela aquí.</p>` : ''}
       <label class="field"><span>Vitesse : <b id="ratev">${s.rate}</b></span><input type="range" id="rate" min="0.6" max="1.2" step="0.05" value="${s.rate}"></label>
       <label class="field row between" style="margin-top:10px;align-items:center"><span>Lecture automatique</span><input type="checkbox" id="autoplay" ${s.autoplay === false ? '' : 'checked'} style="width:auto"></label>
-      <label class="field row between" style="margin-top:10px;align-items:center"><span>🔇 Mode silencieux <span class="small muted" data-nogloss>(no audio at all; also the 🔊 button at the top)</span></span><input type="checkbox" id="quiet" ${s.quiet ? 'checked' : ''} style="width:auto"></label>
-      <p class="small muted" style="margin:-4px 0 10px" data-nogloss>Reads new cards and replies aloud by itself, only while the app is open on screen. Off = audio only when you tap ▶.</p>
+      <label class="field row between" style="margin-top:10px;align-items:center"><span>🔇 Mode silencieux <span class="small muted" data-nogloss>(nada de audio; también con el botón 🔊 de arriba)</span></span><input type="checkbox" id="quiet" ${s.quiet ? 'checked' : ''} style="width:auto"></label>
+      <p class="small muted" style="margin:-4px 0 10px" data-nogloss>Lee en voz alta las tarjetas nuevas y las respuestas, solo mientras la app está abierta en pantalla. Apagado = audio solo cuando tocas ▶.</p>
       <button class="btn small soft" data-say="Salut ! Ça va ? On se capte ce soir pour boire un verre ?">▶ Tester la voix</button>
       <p class="small muted" style="margin:10px 0 0">Astuce iPhone : Réglages → Accessibilité → Contenu énoncé → Voix → Français. Télécharge une voix « Améliorée » (Thomas ou Audrey), c'est beaucoup plus naturel.</p>
     </div>
@@ -1704,7 +1790,7 @@ function viewSettings() {
       <div id="subout"></div>
       <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">
         <b>Rappels intelligents</b>
-        <p class="small muted" style="margin:4px 0 8px" data-nogloss>Lets the reminder job skip days you've already practised and learn the hours you actually respond to. Needs a GitHub token that can only touch gists (setup in SETUP.md). The app keeps a tiny secret gist with practice days and hour stats, nothing you wrote.</p>
+        <p class="small muted" style="margin:4px 0 8px" data-nogloss>Permite que los recordatorios se salten los días que ya practicaste y aprendan a qué horas sí respondes. Necesita un token de GitHub que solo pueda tocar gists (instrucciones en SETUP.md). La app guarda un gist secreto pequeñito con días de práctica y estadísticas por hora, nada de lo que escribiste.</p>
         <input type="password" id="ghtok" value="${esc(s.ghToken || '')}" placeholder="github_pat_…" autocomplete="off">
         <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn small soft" id="ghsync">Synchroniser</button>
           <label class="small row" style="gap:6px;align-items:center"><input type="checkbox" id="npause" ${s.notifPaused ? 'checked' : ''} style="width:auto"> Pause (vacances)</label>
@@ -1718,7 +1804,7 @@ function viewSettings() {
       <p class="small muted" style="margin:4px 0 10px">Tout est stocké sur ce téléphone. Exporte de temps en temps pour une sauvegarde.</p>
       <div class="card flat ${S().lastGistBackup ? 'tint-sauge' : ''}" style="margin:0 0 12px;padding:12px">
         <b class="small">☁️ Sauvegarde auto sur GitHub</b>
-        <p class="small muted" style="margin:4px 0 8px" data-nogloss>${s.ghToken ? (S().lastGistBackup ? `On. Last backup ${new Date(S().lastGistBackup).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Daily when something changed, into a secret gist (keys never included). Restore works on a new phone with the same token.` : 'On. First backup happens at the next sync.') : 'Add the GitHub token in Rappels intelligents above to turn it on.'}</p>
+        <p class="small muted" style="margin:4px 0 8px" data-nogloss>${s.ghToken ? (S().lastGistBackup ? `Activado. Último respaldo ${new Date(S().lastGistBackup).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Diario cuando algo cambia, en un gist secreto (nunca incluye las claves). Se puede restaurar en un teléfono nuevo con el mismo token.` : 'Activado. El primer respaldo se hace en la próxima sincronización.') : 'Agrega el token de GitHub en Rappels intelligents (arriba) para activarlo.'}</p>
         ${s.ghToken ? `<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn small soft" id="gbk">Sauvegarder maintenant</button><button class="btn small soft" id="grs">Restaurer depuis GitHub</button></div><div id="gbout" class="small" style="margin-top:6px"></div>` : ''}
       </div>
       ${S().lastBackup ? `<p class="small muted" style="margin:0 0 8px">Dernier fichier exporté : ${new Date(S().lastBackup).toLocaleDateString('fr-FR')}.</p>` : ''}
@@ -1754,7 +1840,7 @@ function viewSettings() {
   $('#ghsync').onclick = async () => {
     set('ghToken', $('#ghtok').value.trim());
     const b = $('#ghsync'); b.disabled = true; b.innerHTML = '<span class="spinner"></span>';
-    try { const id = await notif.sync(); $('#ghout').innerHTML = id ? `✓ Synchro OK. Gist : <code>${esc(id)}</code><br><span class="muted" data-nogloss>One-time step: add this ID as the repo variable POTE_GIST (SETUP.md), or send it to Claude.</span>` : 'Ajoute un jeton d\'abord.'; }
+    try { const id = await notif.sync(); $('#ghout').innerHTML = id ? `✓ Synchro OK. Gist : <code>${esc(id)}</code><br><span class="muted" data-nogloss>Paso único: agrega este ID como la variable del repo POTE_GIST (SETUP.md), o mándaselo a Claude.</span>` : 'Ajoute un jeton d\'abord.'; }
     catch (e) { $('#ghout').innerHTML = `<span style="color:var(--framboise)">${esc(e.message)}</span>`; }
     b.disabled = false; b.textContent = 'Synchroniser';
   };
@@ -1811,7 +1897,9 @@ function viewGuide() {
 function statusBanners() {
   const s = S(), f = s.flags || {}, out = [];
   const card = (tint, html) => `<div class="card ${tint} flat" style="margin:14px 0 0">${html}</div>`;
-  if (!ai.online()) out.push(card('tint-ciel', `<b>✈️ Mode hors ligne</b><p class="small" style="margin:4px 0 0">Sessions, cartes, écoute, lectures, argot et grammaire marchent. Tes brouillons sont gardés et corrigés à l'atterrissage.</p>`));
+  if (!ai.online()) out.push(card('tint-ciel', `<b>✈️ Mode hors ligne</b><p class="small" style="margin:4px 0 0">Sessions, cartes, les bases, verbes, dialogues, lectures, argot, grammaire et le bilan marchent. Tout est enregistré sur le téléphone à chaque réponse. Tes brouillons et la partie écrite du bilan sont corrigés à l'atterrissage.</p>`));
+  const esLeft = Object.values(s.cards).filter(st.needsSpanish).length;
+  if (esLeft) out.push(card('tint-beurre', `<b>🇪🇸 Ton deck passe à l'espagnol</b><p class="small" style="margin:4px 0 0" data-nogloss>${esLeft} tarjeta${esLeft > 1 ? 's' : ''} por traducir${ai.hasKey() && ai.online() ? ' · Pote está en eso (deja la app abierta un minuto).' : ' · se hace sola en cuanto tengas conexión.'}${S().flags?.esErr ? ` Último error: ${esc(S().flags.esErr)}` : ''}</p>`));
   if (s.settings.apiKey) {
     const d = st.daysUntil(s.settings.keyExpires);
     if (f.keyBad) out.push(card('tint-rose', `<b>🔑 Ta clé API ne marche plus</b><p class="small" style="margin:4px 0 10px">Elle a sûrement expiré. Crée une nouvelle clé sur platform.claude.com et colle-la dans Réglages.</p><a class="btn small" href="#/settings">Réglages</a>`));
@@ -1822,7 +1910,7 @@ function statusBanners() {
   }
   const hasData = Object.keys(s.cards).length >= 5 || s.journal.length > 0;
   const gistOk = s.lastGistBackup && Date.now() - s.lastGistBackup < 8 * 864e5;
-  if (hasData && !gistOk && (!s.lastBackup || Date.now() - s.lastBackup > 7 * 864e5)) out.push(card('tint-sauge', `<div class="row between"><span class="small"><b>💾 Sauvegarde de la semaine</b><br><span class="muted" data-nogloss>One tap → "Save to Files" (iCloud). Lost phone ≠ lost progress.</span></span><button class="btn small" data-backup>Sauvegarder</button></div>`));
+  if (hasData && !gistOk && (!s.lastBackup || Date.now() - s.lastBackup > 7 * 864e5)) out.push(card('tint-sauge', `<div class="row between"><span class="small"><b>💾 Sauvegarde de la semaine</b><br><span class="muted" data-nogloss>Un toque → "Guardar en Archivos" (iCloud). Perder el teléfono ≠ perder tu progreso.</span></span><button class="btn small" data-backup>Sauvegarder</button></div>`));
   const pend = s.journal.filter(j => !j.result).length + s.bilans.filter(b => b.pending).length;
   if (pend) out.push(card('', `<span class="small">⏳ ${pend} correction${pend > 1 ? 's' : ''} en attente${ai.online() ? '…' : ' de réseau'}</span>`));
   return out.join('');
@@ -1849,7 +1937,8 @@ async function gradeBilanPayload(P) {
 }
 
 // Grades journal entries and check-ins that were saved while offline.
-let queueBusy = false;
+let queueBusy = false, bilanGrading = 0, bilanGradingSince = 0;
+const refreshBilanPage = () => { const m = location.hash.match(/^#\/bilan\/(\d+)$/); if (m) viewBilanResult(m[1]); };
 async function processQueue(loud = false) {
   if (queueBusy || !ai.online() || !ai.hasKey()) return;
   queueBusy = true;
@@ -1862,12 +1951,18 @@ async function processQueue(loud = false) {
         st.logMistakes(result.corrections, 'journal', j.text); done++;
       } catch (e) { if (loud) toast(e.message); break; }
     }
-    for (const b of S().bilans.filter(x => x.pending)) {
+    // A check-in that keeps failing for a reason other than the network stops retrying by itself after 3 tries
+    // (the result page still has a button).
+    for (const b of S().bilans.filter(x => x.pending && (loud || (x.tries || 0) < 3))) {
+      bilanGrading = b.date; bilanGradingSince = Date.now(); refreshBilanPage();
       try {
         const r = await gradeBilanPayload(b.pending);
-        update(s => { const k = s.bilans.find(x => x.date === b.date); if (k) { Object.assign(k, r); delete k.pending; } });
+        update(s => { const k = s.bilans.find(x => x.date === b.date); if (k) { Object.assign(k, r); delete k.pending; delete k.gradeErr; delete k.tries; } });
         done++;
-      } catch (e) { if (loud) toast(e.message); break; }
+      } catch (e) {
+        update(s => { const k = s.bilans.find(x => x.date === b.date); if (k) { k.gradeErr = e.message; if (e.code !== 'OFFLINE') k.tries = (k.tries || 0) + 1; } });
+        if (loud) toast(e.message); break;
+      } finally { bilanGrading = 0; refreshBilanPage(); }
     }
   } finally { queueBusy = false; }
   if (done) { toast(`✓ ${done} correction${done > 1 ? 's' : ''} prête${done > 1 ? 's' : ''}`); if (/^(#\/?|#\/journal)?$/.test(location.hash)) route(); }
@@ -1902,7 +1997,7 @@ function route() {
     default: return viewHome();
   }
 }
-st.migrateCards(byId); st.backfillContext();
+st.migrateCards(byId); st.backfillContext(); st.refreshFromContent(byId);
 // Every card that didn't come from a curated list gets checked once by Pote (in the background,
 // in batches): junk is removed, weak cards rewritten, and mistake cards get a fill-the-blank sentence.
 const CURATED = new Set(st.CURATED);
@@ -1925,6 +2020,23 @@ function reviewDeck(only) {
     .finally(() => { reviewing = null; });
   return reviewing;
 }
+// v2.0: move old cards to Spanish (translations + near-miss wrong answers), 25 at a time.
+let esBusy = null;
+function spanishDeck() {
+  if (esBusy) return esBusy;
+  if (!ai.hasKey() || !ai.online()) return Promise.resolve();
+  const todo = Object.values(S().cards).filter(st.needsSpanish).sort((a, b) => a.due - b.due).slice(0, 25);
+  if (!todo.length) return Promise.resolve();
+  esBusy = ai.cardsToSpanish(todo).then(items => {
+    st.applySpanish(todo, items);
+    if (S().flags?.esErr) update(s => { delete s.flags.esErr; });
+    if (Object.values(S().cards).some(st.needsSpanish)) setTimeout(() => spanishDeck(), 1000);
+    else if ((location.hash || '#/') === '#/') viewHome();
+  }).catch(e => { update(s => { s.flags = { ...(s.flags || {}), esErr: String(e.message || e).slice(0, 160) }; }); })
+    .finally(() => { esBusy = null; });
+  return esBusy;
+}
+setTimeout(() => spanishDeck(), 2000);
 let reviewTimer = 0;
 addEventListener('pote-mistakes', () => { clearTimeout(reviewTimer); reviewTimer = setTimeout(() => reviewDeck(), 2500); });
 addEventListener('pote-cards', () => { clearTimeout(reviewTimer); reviewTimer = setTimeout(() => reviewDeck(), 2500); });
@@ -1935,7 +2047,7 @@ notif.sync().catch(() => {});
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') notif.sync().catch(() => {}); });
 window.addEventListener('hashchange', route);
 const refreshHome = () => { if (!location.hash || location.hash === '#/') viewHome(); };
-window.addEventListener('online', () => { refreshHome(); processQueue(); });
+window.addEventListener('online', () => { refreshHome(); processQueue(); spanishDeck(); reviewDeck(); });
 window.addEventListener('offline', refreshHome);
 route();
 window.__poteBooted = true; try { sessionStorage.poteBootRetry = 0; } catch {}
