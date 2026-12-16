@@ -1997,7 +1997,7 @@ function route() {
     default: return viewHome();
   }
 }
-st.migrateCards(byId); st.backfillContext(); st.refreshFromContent(byId);
+st.migrateCards(byId); st.backfillContext(); st.refreshFromContent(byId); st.rescanEnglish();
 // Every card that didn't come from a curated list gets checked once by Pote (in the background,
 // in batches): junk is removed, weak cards rewritten, and mistake cards get a fill-the-blank sentence.
 const CURATED = new Set(st.CURATED);

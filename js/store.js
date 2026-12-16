@@ -62,7 +62,7 @@ export function addCard(item, src = 'slang', { known = false } = {}) {
   if (state.cards[item.id]) return false;
   if ((state.blocked || []).includes(item.id)) return false;
   update(s => {
-    s.cards[item.id] = { id: item.id, kind: 'vocab', fr: item.fr, en: item.en, ex: item.ex || '', exEn: item.exEn || '', note: item.note || '', reg: item.reg || 1, src, lang: 'es',
+    s.cards[item.id] = { id: item.id, kind: 'vocab', fr: item.fr, en: item.en, ex: item.ex || '', exEn: item.exEn || '', note: item.note || '', reg: item.reg || 1, src, lang: looksEnglish(item.en) || looksEnglish(item.exEn) ? undefined : 'es',
       stage: known ? 'prod' : 'recog', due: Date.now() + (known ? 2 * DAY : 6 * HOUR), ivl: 0, ease: 2.4, reps: 0, lapses: 0, added: Date.now() };
   });
   try { dispatchEvent(new Event('pote-cards')); } catch {}
@@ -241,6 +241,7 @@ export function applyReview(cards, items) {
       if (card.kind !== 'fix') {
         const alt = [it.mean_wrong1, it.mean_wrong2].filter(x => x && x.trim() && x.trim() !== card.en);
         if (alt.length === 2) card.alt = alt;
+        if (hasEnglish(card)) delete card.lang; // Pote slipped into English: it gets translated next
         if (it.cloze_en && (it.cloze_before || it.cloze_after) && it.convo_a && it.convo_en) {
           card.drill = { cloze: { before: it.cloze_before, after: it.cloze_after, en: it.cloze_en },
             convo: { a: it.convo_a, aEn: it.convo_a_en, before: it.convo_before, after: it.convo_after, en: it.convo_en } };
@@ -277,6 +278,23 @@ export function revertChange(id) {
 // ---- v2.0: Spanish is the base language. Old cards (English translations) are moved over once:
 // cards from the built-in lists are refreshed from them right away (offline); the rest go to Pote in batches.
 export const needsSpanish = c => c.lang !== 'es' && (c.esTries || 0) < 3;
+// English left in a card (an exercise written before v2.0, an old story's word…): counted by small words that
+// only English uses. Two or more and more than the Spanish ones means the card goes back to be translated.
+const EN_W = /\b(the|you|your|you're|are|is|isn't|it's|i'm|what|when|where|why|how|works|doing|don't|can't|we|they|this|that|with|have|has|get|got|go|going|be|been|was|were|of|to|and|my|me|it|for|do|did|at|on|by|just|so|really|like)\b/gi;
+const ES_W = /\b(el|la|los|las|que|de|del|es|está|para|con|tú|te|un|una|y|en|lo|se|por|mi|qué|cómo|cuándo|nos|vamos|muy|pero|sí|ya|le|me)\b/gi;
+export const looksEnglish = t => { const x = String(t || ''); const e = (x.match(EN_W) || []).length; return e >= 2 && e > (x.match(ES_W) || []).length; };
+export const hasEnglish = c => {
+  const d = c.drill || {}, l = c.lesson || {};
+  return [c.kind === 'fix' ? '' : c.en, c.exEn, d.cloze?.en, d.convo?.aEn, d.convo?.en, l.meant, l.rule, l.ex?.[0]?.[1], l.ex?.[1]?.[1], l.gap?.en, l.say?.en].some(looksEnglish);
+};
+// Once per version: any card marked Spanish that still has English is sent back.
+export function rescanEnglish() {
+  if (state.flags?.esScan === 2) return;
+  update(s => {
+    for (const c of Object.values(s.cards)) if (hasEnglish(c)) { delete c.lang; delete c.esTries; }
+    s.flags = { ...(s.flags || {}), esScan: 2 };
+  });
+}
 export function refreshFromContent(lookup) {
   update(s => {
     for (const c of Object.values(s.cards)) {

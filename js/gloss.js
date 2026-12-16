@@ -12,7 +12,7 @@ const T = {
   'Recommencer': ["Empezar de nuevo", 2], 'Réessaie': ["Inténtalo otra vez", 2], 'Vérifier': ["Revisar", 2], "C'est parti": ["Vamos", 2],
   // home
   "T'as combien de temps ?": ["¿Cuánto tiempo tienes?", 2], 'min · vite fait': ["rapidito", 2], 'min · tranquille': ["con calma", 2], 'min · motivé': ["con ganas", 2],
-  'courant': ["estándar", 2], 'familier': ["casual", 2], 'argot': ["argot", 2], 'vulgaire': ["vulgar", 2], 'très vulgaire': ["muy vulgar", 2],
+  'courant': ["estándar", 2], 'familier': ["informal", 2], 'argot': ["argot", 2], 'vulgaire': ["vulgar", 2], 'très vulgaire': ["muy vulgar", 2],
   'Mot du jour': ["Palabra del día", 1], 'Cette semaine': ["Esta semana", 1], 'Discuter': ["Platicar", 2], 'Conversations simulées': ["Conversaciones simuladas", 2],
   'Lire': ["Leer", 1], 'Histoires & textos': ["Historias y mensajes", 2], 'Bilan': ["Check-in semanal", 2], 'Le Bilan': ["El check-in semanal", 2],
   'Ton niveau, chaque semaine': ["Tu nivel, cada semana", 2], 'Écris n\'importe comment': ["Escribe como puedas", 2], 'dispo': ["listo", 2],
@@ -67,7 +67,7 @@ const T = {
   // settings
   'Clé API Claude': ["Clave API de Claude", 1], 'Ton prénom': ["Tu nombre", 2], 'Quelques infos sur toi (pour des exemples perso)': ["Algo sobre ti (para ejemplos personalizados)", 3],
   'Voix': ["Voz", 1], 'Voix française': ["Voz francesa", 1], 'Vitesse :': ["Velocidad:", 2], 'Tester la voix': ["Probar la voz", 1],
-  'Argot & gros mots dans les exercices': ["Argot y groserías en los ejercicios", 2], 'Familier seulement': ["Solo casual", 2], 'Tout (même les insultes)': ["Todo (hasta insultos)", 2],
+  'Argot & gros mots dans les exercices': ["Argot y groserías en los ejercicios", 2], 'Familier seulement': ["Solo informal", 2], 'Tout (même les insultes)': ["Todo (hasta insultos)", 2],
   'Rappels (notifications)': ["Recordatorios (notificaciones)", 1], 'Activer les rappels': ["Activar recordatorios", 2], 'Mes données': ["Mis datos", 1],
   'Tout est stocké sur ce téléphone. Exporte de temps en temps pour une sauvegarde.': ["Todo se guarda en este teléfono. Exporta de vez en cuando como respaldo.", 3],
   'Tout effacer': ["Borrar todo", 2], 'Le guide': ["La guía", 1], 'Le guide de Pote': ["La guía de Pote", 1], 'Automatique': ["Automático", 1],
