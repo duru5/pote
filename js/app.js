@@ -10,7 +10,7 @@ import * as daily from './daily.js';
 import * as gloss from './gloss.js';
 import { DIALOGUES } from './dialogues.js';
 import { SOURCES, shortSearch } from './ecoute.js';
-import { VERBS, TENSES, PRON, PRON_EN, conj, variants } from './verbs.js';
+import { VERBS, TENSES, PRON, PRON_EN, conj, variants, choices, spanish, verbOfCard } from './verbs.js';
 import { wordOfHour, localNow, FIRST as WH_FIRST, LAST as WH_LAST } from './wordhour.js';
 import * as bases from './bases.js';
 
@@ -225,29 +225,30 @@ function viewMenage() {
   const left = Object.values(S().cards).filter(needsReview).length;
   render(`
     ${topBar('Ménage du deck', '#/pack/deck')}
-    <p class="muted" style="margin:-6px 0 14px">Pote relit chaque carte que tu n'as pas choisie dans une liste : il retire celles qui n'apprennent rien, réécrit celles qui sont mal faites, et transforme chaque erreur en mini-leçon. Tu peux tout remettre.</p>
+    <p class="muted" style="margin:-6px 0 14px">Pote relit chaque carte que tu n'as pas choisie dans une liste : il retire celles qui n'apprennent rien, réécrit celles qui sont mal faites, et transforme chaque erreur en mini-leçon. Ensuite il relit régulièrement tes cartes (les nouvelles le lendemain, les autres une fois par mois) pour réécrire ce que personne ne dirait en vrai. Tu peux tout remettre.</p>
     ${S().flags?.reviewErr ? `<div class="card flat tint-rose small">Pote n’a pas pu relire tes cartes : ${esc(S().flags.reviewErr.msg)}</div>` : ''}
     ${left ? `<div class="card flat tint-ciel small">${left} carte${left > 1 ? 's' : ''} pas encore relue${left > 1 ? 's' : ''}${ai.hasKey() && ai.online() ? ' : Pote s’en occupe.' : ' (il faut être en ligne).'}</div>` : ''}
     <div class="card" style="padding:4px 16px"><h2 style="margin:12px 0 4px">Retirées (${c.removed.length})</h2>
       ${c.removed.map(({ card: v, reason }) => `<div class="slang"><div class="head"><div class="fr" style="flex:1">${v.kind === 'fix' ? `<s class="muted">${esc(v.orig)}</s> → ` : ''}${esc(v.fr)}</div><button class="btn small soft" data-back="${esc(v.id)}">Remettre</button></div><div class="small muted">${esc(reason)}</div></div>`).join('') || '<div class="empty">—</div>'}
     </div>
     <div class="card" style="padding:4px 16px"><h2 style="margin:12px 0 4px">Réécrites (${c.changed.length})</h2>
-      ${c.changed.map(x => { const v = S().cards[x.id]; if (!v) return ''; return `<div class="slang"><div class="head"><div class="fr" style="flex:1">${esc(v.fr)}</div><button class="btn small soft" data-undo="${esc(x.id)}">Annuler</button></div><div>${esc(v.en)}</div><div class="small muted">Avant : ${esc(x.prev.fr)}${x.prev.en !== v.en ? ` · ${esc(x.prev.en)}` : ''}</div><div class="small muted">${esc(x.reason)}</div></div>`; }).join('') || '<div class="empty">—</div>'}
+      ${c.changed.map(x => { const v = S().cards[x.id]; if (!v) return ''; return `<div class="slang"><div class="head"><div class="fr" style="flex:1">${esc(v.fr)}</div><button class="btn small soft" data-undo="${esc(x.id)}">Annuler</button></div><div>${esc(v.en)}</div><div class="small muted">Avant : ${x.was ? esc(x.was) : `${esc(x.prev.fr)}${x.prev.en !== v.en ? ` · ${esc(x.prev.en)}` : ''}`}</div><div class="small muted">${esc(x.reason)}</div></div>`; }).join('') || '<div class="empty">—</div>'}
     </div>
     <button class="btn soft block" id="again">Tout relire à nouveau</button>`, 'lessons');
   $$('[data-back]').forEach(b => b.onclick = () => { st.restoreCard(b.dataset.back); toast('Remise dans ton deck'); viewMenage(); });
   $$('[data-undo]').forEach(b => b.onclick = () => { st.revertChange(b.dataset.undo); toast('Remise comme avant'); viewMenage(); });
   $('#again').onclick = () => {
-    update(s => { for (const v of Object.values(s.cards)) if (!v.keep) { delete v.reviewed; delete v.reviewTries; } });
-    toast('Pote relit tout ton deck'); reviewDeck().then(() => viewMenage());
+    update(s => { for (const v of Object.values(s.cards)) if (!v.keep) { delete v.reviewed; delete v.reviewTries; delete v.natAt; } delete s.flags?.natDay; });
+    toast('Pote relit tout ton deck'); reviewDeck().then(() => { viewMenage(); naturalDeck(); });
   };
 }
 function buildSession(mins, only) {
   if (only === 'bases') { const out = []; for (let k = 0; k < 3; k++) { const it = makeItem('bases', out); if (it) out.push(it); } return out; }
-  if (only) return [makeItem(only)].filter(Boolean);
+  if (only) return [makeItem(only, [], true)].filter(Boolean);
   const n = mins <= 2 ? 4 : mins <= 5 ? 8 : 14;
   // Reviews first: what's about to slip matters more than something new.
-  const maxRev = mins <= 2 ? n - 1 : Math.round(n * (mins <= 5 ? 0.6 : 0.5));
+  // Verbs always get their place (multiple choice, mixed tenses): 1 round in 2 min, 2 in 5 min, 3 in 10 min.
+  const maxRev = n / 2;
   const maxNew = mins <= 2 ? 1 : mins <= 5 ? 2 : 3;
   const items = st.dueCards().filter(cardReady).slice(0, maxRev).map(c => ({ type: 'card', card: c, key: 'c' + c.id }));
   let nNew = 0;
@@ -256,14 +257,14 @@ function buildSession(mins, only) {
     const it = makeItem(t, items); if (!it) return;
     items.push(it); if (it.type === 'new') nNew++;
   };
-  const plan = mins <= 2 ? ['new', 'say', Math.random() < 0.5 ? 'bases' : 'verb'] : mins <= 5 ? ['new', 'verb', 'bases', 'listen', 'grammar', 'new', 'speak', 'say'] : ['new', 'verb', 'say', 'bases', 'grammar', 'new', 'say', 'verb', 'listen', 'speak', 'new', 'grammar', 'bases', 'listen'];
+  const plan = mins <= 2 ? ['verb', 'new', Math.random() < 0.5 ? 'bases' : 'say', 'say'] : mins <= 5 ? ['verb', 'verb', 'new', 'bases', 'listen', 'grammar', 'new', 'say'] : ['verb', 'verb', 'verbtype', 'new', 'say', 'bases', 'grammar', 'new', 'listen', 'speak', 'say', 'new', 'grammar', 'bases'];
   plan.forEach(add);
   for (let k = 0; items.length < n && k < 20; k++) add(pick(['listen', 'say', 'new']));
   const reviews = items.filter(i => i.type === 'card'), rest = shuffle(items.filter(i => i.type !== 'card'));
   // Start with a review (warm-up), then mix.
   return [...reviews.slice(0, 1), ...shuffle([...reviews.slice(1), ...rest])];
 }
-function makeItem(type, existing = []) {
+function makeItem(type, existing = [], alone = false) {
   const used = new Set(existing.map(i => i.key));
   const s = S();
   const fresh = (arr, keyf) => arr.filter(x => !used.has(keyf(x)));
@@ -280,7 +281,10 @@ function makeItem(type, existing = []) {
   }
   if (type === 'say') { const lvl = (s.bilans[0]?.cefr || 'A2').startsWith('B') ? 3 : 2; const it = pick(fresh(SAY.filter(x => x.lvl <= lvl), x => 's' + x.id)); return it && { type, item: it, key: 's' + it.id }; }
   if (type === 'listen') { const it = pick(fresh(LISTEN, x => 'l' + x.id)); return it && { type, item: it, key: 'l' + it.id }; }
-  if (type === 'verb') { const its = []; const ts = S().verbTenses || ['pres', 'pc', 'fp']; for (let k = 0; k < 3; k++) its.push(pickVerbItem(ts, its[k - 1] ? vkey(its[k - 1].v, its[k - 1].i, its[k - 1].t) : '')); return { type, items: its, key: 'vb' + existing.length }; }
+  if (type === 'verb' || type === 'verbtype') {
+    const typed = type === 'verbtype', used = existing.filter(i => i.type === 'verb').flatMap(i => i.items);
+    return { type: 'verb', typed, items: pickVerbSet(typed ? 3 : alone ? 8 : 4, used), key: 'vb' + existing.length };
+  }
   if (type === 'grammar') { const it = pick(fresh(GRAMMAR, x => 'g' + x.id)); return it && { type, item: it, q: pick(it.quiz), key: 'g' + it.id }; }
   if (type === 'speak') {
     if (!canListen) return makeItem('listen', existing);
@@ -439,14 +443,34 @@ const DRILLS = {
   },
   verb(it, el, next) {
     let k = 0, right = 0;
+    const advance = () => { k++; k < it.items.length ? step() : next(right >= Math.ceil(it.items.length * 0.66), { mode: it.typed ? 'type' : 'choice' }); };
+    const choose = x => {
+      const opts = choices(x.v, x.i, x.t), form = conj(x.v, x.i, x.t);
+      el.innerHTML = `${verbCue(x)}<div class="options" style="margin-top:14px">${opts.map((o, i) => `<button class="opt" data-i="${i}">${esc(o.fr)}</button>`).join('')}${IDK}</div>
+        <div id="fb"></div><div class="small muted" style="margin-top:8px">${k + 1}/${it.items.length}</div>
+        <div class="next-bar hidden" id="nb"><button class="btn block">Suivant</button></div>`;
+      const pickOpt = b => {
+        const o = b && opts[+b.dataset.i], ok = !!o?.ok; if (ok) right++;
+        $$('.opt', el).forEach(z => { z.disabled = true; if (opts[+z.dataset.i].ok) z.classList.add('right'); });
+        const i = $('[data-idk]', el); i.disabled = true; if (!b) i.classList.add('chosen');
+        if (b && !ok) b.classList.add('wrong');
+        logVerb(x, ok, false);
+        $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'bad'}"><div class="row"><div style="flex:1"><b>${ok ? '✓ ' : ''}${esc(form)}</b> = ${esc(spanish(x.v, x.i, x.t))}</div>${speakBtn(form, 'tiny-btn')}</div>${o?.why ? `<div class="small">${esc(o.why)}</div>` : ''}</div>`;
+        speak(form); $('#nb', el).classList.remove('hidden');
+      };
+      $$('.opt', el).forEach(b => b.onclick = () => pickOpt(b));
+      $('[data-idk]', el).onclick = () => pickOpt(null);
+      $('#nb button', el).onclick = advance;
+    };
     const step = () => {
       const x = it.items[k];
+      if (!it.typed) return choose(x);
       el.innerHTML = `${verbCue(x)}<input id="ans" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="ex : je suis allé" style="margin-top:14px">
-        <div id="fb" class="small" style="min-height:22px;margin-top:8px"></div><div class="small muted">${k + 1}/3</div>
+        <div id="fb" class="small" style="min-height:22px;margin-top:8px"></div><div class="small muted">${k + 1}/${it.items.length}</div>
         <div class="next-bar"><button class="btn block" id="ok">Vérifier</button></div>`;
       let done = false;
       const go = () => {
-        if (done) { k++; return k < 3 ? step() : next(right >= 2); }
+        if (done) return advance();
         const ok = checkVerb(x, $('#ans', el).value); done = true; if (ok) right++;
         logVerb(x, ok);
         $('#fb', el).innerHTML = (ok ? '✓ ' : '✗ ') + '<b>' + esc(conj(x.v, x.i, x.t)) + '</b>';
@@ -858,17 +882,27 @@ function pickVerbItem(tenses, avoid = '') {
   }
   return best;
 }
+// A round of different forms: tenses take turns, and forms you've been missing come back first.
+function pickVerbSet(n, used = []) {
+  const ts = shuffle(S().verbTenses || ['pres', 'pc', 'fp']), seen = new Set(used.map(x => vkey(x.v, x.i, x.t))), out = [];
+  const add = x => { const k = vkey(x.v, x.i, x.t); if (seen.has(k)) return; seen.add(k); out.push(x); };
+  const weak = shuffle(Object.entries(S().verbStats || {}).filter(([, r]) => r.n && r.ok / r.n < 0.6)).map(([k]) => verbOfCard(k)).filter(x => x && ts.includes(x.t));
+  for (const x of weak) if (out.length < n / 2) add(x);
+  for (let k = 0; out.length < n && k < 200; k++) add(pickVerbItem([ts.find(t => !out.some(x => x.t === t)) || ts[k % ts.length]]));
+  return shuffle(out);
+}
 function checkVerb(it, answer) {
   const a = norm(answer);
   return variants(it.v, it.i, it.t).some(x => norm(x) === a || norm(x.replace(/^(je |j'|tu |il |elle |on |nous |vous |ils |elles )/, '')) === a);
 }
-function logVerb(it, ok) {
+// A miss while typing becomes a card. In multiple choice it doesn't (the form comes back in the next rounds), so the deck isn't flooded.
+function logVerb(it, ok, card = true) {
   update(s => {
     s.verbStats = s.verbStats || {};
     const k = vkey(it.v, it.i, it.t), r = s.verbStats[k] || { n: 0, ok: 0 };
     r.n++; if (ok) r.ok++; s.verbStats[k] = r;
   });
-  if (!ok) st.addCard({ id: 'vb:' + vkey(it.v, it.i, it.t), fr: conj(it.v, it.i, it.t), en: `${PRON_EN[it.i]} · ${it.v.en} · ${TENSES[it.t].en}`, ex: it.v.ex, note: `${it.v.inf} · ${TENSES[it.t].fr}`, reg: 1 }, 'verbs', { known: true });
+  if (!ok && card) st.addCard({ id: 'vb:' + vkey(it.v, it.i, it.t), fr: conj(it.v, it.i, it.t), en: spanish(it.v, it.i, it.t), ex: it.v.ex, note: `${it.v.inf} · ${TENSES[it.t].fr}`, reg: 1 }, 'verbs', { known: true });
 }
 const verbCue = it => `
   <div class="verb-cue"><div class="who">${PRON[it.i] === 'il' ? 'il / elle / on' : PRON[it.i] === 'ils' ? 'ils / elles' : PRON[it.i]}<small>${esc(PRON_EN[it.i])}</small></div>
@@ -1178,6 +1212,13 @@ function wordExercise(c, el, next) {
     if (r.promoted) toast('↑ Niveau 2 : maintenant tu vas le dire toi-même');
   }, next, true);
 }
+// Spanish drops the subject ("van a poder": ustedes or ellos?). When the French needs « vous » or « ils/elles » and the
+// Spanish doesn't say so, show who it is. Works on any card right away, before Pote has reread it.
+function whoHint(fr, es) {
+  const f = String(fr || '').replace(/s['’ ]?il (vous|te) pla[iî]t/gi, ''), e = String(es || '');
+  const who = /\bvous\b/i.test(f) && !/\busted(es)?\b|formal/i.test(e) ? 'ustedes, o usted (formal)' : /\b(ils|elles)\b/i.test(f) && !/\bvous\b/i.test(f) && !/\bell[oa]s\b/i.test(e) ? 'ellos / ellas' : '';
+  return who ? `<div class="who-hint" data-nogloss><span class="chip lavande">👥 ${who}</span></div>` : '';
+}
 // Renders one exercise. typed: type the answer, else pick from 3. onGrade(g, info) stores the result.
 function exercise(el, c, mode, typed, onGrade, next, scheduled = false) {
   const v = variantsOf(c.fr)[0] || c.fr;
@@ -1186,11 +1227,11 @@ function exercise(el, c, mode, typed, onGrade, next, scheduled = false) {
   const answerText = g?.ans || v;
   const full = gap ? `${gap.before}${answerText}${gap.after}`.replace(/\s+/g, ' ').trim() : v;
   const blank = gap ? `« ${esc(gap.before)}<span class="blank">______</span>${esc(gap.after)} »` : '';
-  const prompt = mode === 'cloze' ? `<p class="small muted" style="margin:0">Complète la phrase :</p><div class="fix-ctx">${blank}</div><div class="small" style="margin:-2px 0 8px">${esc(gap.en)}</div>`
+  const prompt = mode === 'cloze' ? `<p class="small muted" style="margin:0">Complète la phrase :</p><div class="fix-ctx">${blank}</div><div class="small" style="margin:-2px 0 8px">${esc(gap.en)}</div>${whoHint(answerText, gap.en)}`
     : mode === 'convo' ? `<p class="small muted" style="margin:0">Complète la conversation :</p>
         <div class="convo-mini"><div class="bubble them">${esc(k.a)}<div class="tiny" style="text-transform:none;letter-spacing:0">${esc(k.aEn || '')}</div></div>
-        <div class="bubble me">${blank}<div class="tiny" style="text-transform:none;letter-spacing:0">${esc(k.en)}</div></div></div>`
-    : mode === 'translate' ? `<p class="small muted" style="margin:0">Comment tu dis en français :</p><div class="big-en" style="font-size:22px;font-weight:600;color:var(--ink);margin:6px 0 8px">${esc(c.en)}</div>`
+        <div class="bubble me">${blank}<div class="tiny" style="text-transform:none;letter-spacing:0">${esc(k.en)}</div></div></div>${whoHint(answerText, k.en)}`
+    : mode === 'translate' ? `<p class="small muted" style="margin:0">Comment tu dis en français :</p><div class="big-en" style="font-size:22px;font-weight:600;color:var(--ink);margin:6px 0 8px">${esc(c.en)}</div>${whoHint(c.fr, c.en)}`
     : `<p class="small muted" style="margin:0">Ça veut dire quoi ?</p><div class="row" style="margin:6px 0 8px"><div class="big-fr" style="flex:1">${esc(c.fr)}</div>${speakBtn(c.fr)}</div>`;
   // Options look alike (same capital letter or not), so the case never gives the answer away.
   const capFirst = gap ? !gap.before.trim() : /^[A-ZÀ-Ý]/.test(answerText);
@@ -1272,7 +1313,7 @@ function fixLesson(c, el, next, grades, showGrades, bind) {
       <div class="card flat tint-beurre" style="margin:14px 0 0;padding:14px">
         <p class="small muted" style="margin:0 0 6px">À toi : lequel va dans le trou ?</p>
         <div class="fix-ctx" style="margin:0">« ${esc(g.before)}<span class="blank">______</span>${esc(g.after)} »</div>
-        <div class="small" style="margin:2px 0 4px">${esc(g.en)}</div>
+        <div class="small" style="margin:2px 0 4px">${esc(g.en)}</div>${whoHint(c.fr, g.en)}
         <div class="options">${opts.map(x => `<button class="opt" data-k="${x.k}">${esc(x.o)}</button>`).join('')}${IDK}</div>
       </div>
       <div id="fb"></div>${mistakeWhere(c)}
@@ -1295,7 +1336,7 @@ function fixLesson(c, el, next, grades, showGrades, bind) {
   const s = L.say;
   el.innerHTML = `
     <div class="row between"><p class="small muted" style="margin:0">Dis-le en français :</p>${tag}</div>
-    <div class="big-en" style="font-size:22px;font-weight:600;color:var(--ink);margin:6px 0 4px">${esc(s.en)}</div>
+    <div class="big-en" style="font-size:22px;font-weight:600;color:var(--ink);margin:6px 0 4px">${esc(s.en)}</div>${whoHint(s.fr, s.en)}
     <button class="btn ghost small" id="hint" style="align-self:flex-start;padding-left:0">Un indice ?</button>
     <textarea id="ans" placeholder="En français… (même approximatif)" style="min-height:70px" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
     <div id="fb"></div>
@@ -1532,7 +1573,7 @@ function viewBilan() {
       const c = S().cards[s.id]; if (!c) return go();
       const isFix = c.kind === 'fix', en = isFix ? (c.lesson?.say.en || c.en) : c.en, target = isFix ? (c.lesson?.say.fr || c.fr) : c.fr;
       render(`${head()}<div class="card drill"><span class="chip rose" style="align-self:flex-start">Tes mots</span>
-        <p class="small muted" style="margin:10px 0 0">Comment tu dis :</p><p class="big-en"><b>${esc(en)}</b></p>
+        <p class="small muted" style="margin:10px 0 0">Comment tu dis :</p><p class="big-en"><b>${esc(en)}</b></p>${whoHint(target, en)}
         <input id="a" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="En français…"><div id="fb"></div>
         <div class="next-bar"><button class="btn block" id="n">Vérifier</button></div></div>`, null);
       let done = false;
@@ -1998,6 +2039,7 @@ function route() {
   }
 }
 st.migrateCards(byId); st.backfillContext(); st.refreshFromContent(byId); st.rescanEnglish();
+st.fixVerbCards(id => { const x = verbOfCard(id); return x && spanish(x.v, x.i, x.t); });
 // Every card that didn't come from a curated list gets checked once by Pote (in the background,
 // in batches): junk is removed, weak cards rewritten, and mistake cards get a fill-the-blank sentence.
 const CURATED = new Set(st.CURATED);
@@ -2015,7 +2057,7 @@ function reviewDeck(only) {
     const log = st.applyReview(todo, items);
     if ((log.removed.length || log.changed.length) && (location.hash || '#/') === '#/') viewHome();
     if (S().flags?.reviewErr) update(s => { delete s.flags.reviewErr; });
-    if (Object.values(S().cards).some(needsReview)) setTimeout(() => reviewDeck(), 1500);
+    if (Object.values(S().cards).some(needsReview)) setTimeout(() => reviewDeck(), 1500); else setTimeout(() => naturalDeck(), 2000);
   }).catch(e => { update(s => { s.flags = { ...(s.flags || {}), reviewErr: { at: Date.now(), msg: String(e.message || e).slice(0, 200) } }; }); })
     .finally(() => { reviewing = null; });
   return reviewing;
@@ -2041,6 +2083,28 @@ let reviewTimer = 0;
 addEventListener('pote-mistakes', () => { clearTimeout(reviewTimer); reviewTimer = setTimeout(() => reviewDeck(), 2500); });
 addEventListener('pote-cards', () => { clearTimeout(reviewTimer); reviewTimer = setTimeout(() => reviewDeck(), 2500); });
 setTimeout(() => reviewDeck(), 2500);
+// Conversation check, once a day at most: new cards, plus the ones not reread for a month (20 a day of those).
+// Runs after the other two so it reads finished cards. If it fails, it tries again next time the app opens.
+let natBusy = null;
+function naturalDeck() {
+  if (natBusy || S().flags?.natDay === st.today() || !ai.hasKey() || !ai.online()) return natBusy || Promise.resolve();
+  if (reviewing || esBusy) return Promise.resolve(reviewing || esBusy).then(() => new Promise(z => setTimeout(z, 3000))).then(naturalDeck);
+  const ready = Object.values(S().cards).filter(c => st.needsNatural(c) && !needsReview(c) && !st.needsSpanish(c)).sort((a, b) => a.due - b.due);
+  const fresh = ready.filter(c => !c.natAt), unfinished = Object.values(S().cards).some(c => needsReview(c) || st.needsSpanish(c));
+  if (unfinished && !fresh.length) return Promise.resolve(); // called again when those are done
+  const todo = (fresh.length ? fresh : ready).slice(0, 20);
+  const dayDone = () => unfinished || update(s => { s.flags = { ...(s.flags || {}), natDay: st.today() }; });
+  if (!todo.length) { if (Object.keys(S().cards).length) dayDone(); return Promise.resolve(); }
+  const sent = todo.map(c => ({ id: c.id, snap: st.natSnap(c) }));
+  natBusy = ai.naturalCards(todo).then(items => {
+    const n = st.applyNatural(sent, items);
+    if (fresh.length > todo.length) setTimeout(() => naturalDeck(), 1500); else dayDone();
+    if (n) { refreshHome(); if (Object.values(S().cards).some(needsReview)) setTimeout(() => reviewDeck(), 1000); }
+  }).catch(e => console.warn('natural', e)).finally(() => { natBusy = null; });
+  return natBusy;
+}
+setTimeout(() => naturalDeck(), 8000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => naturalDeck(), 8000); });
 daily.ensure().then(e => { if (e && (location.hash || '#/') === '#/') viewHome(); }).catch(() => {});
 st.onTick(() => notif.onPractice());
 notif.sync().catch(() => {});

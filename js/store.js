@@ -209,7 +209,7 @@ export function recentMisses(days = 14) {
 }
 
 // ---- Deck review results (see ai.reviewCards). Removed cards are kept in a log so they can come back.
-export const CURATED = ['slang', 'kit'];
+export const CURATED = ['slang', 'kit', 'verbs']; // their French and Spanish are never rewritten
 export function applyReview(cards, items) {
   const log = { removed: [], changed: [] };
   update(s => {
@@ -255,6 +255,62 @@ export function applyReview(cards, items) {
     }
   });
   return log;
+}
+// Verb cards always say who: "ustedes van a poder (o usted, formal)", never a bare "van a poder" (vous or ils?).
+export function fixVerbCards(spanishOf) {
+  const todo = Object.values(state.cards).map(c => [c, c.src === 'verbs' && spanishOf(c.id)]).filter(([c, es]) => es && c.en !== es);
+  if (todo.length) update(() => { for (const [c, es] of todo) c.en = es; });
+}
+// ---- Naturalness check (ai.naturalCards): every card is read again when it's new, then about once a month.
+// Sentences nobody would say, or Spanish that doesn't tell who it's about, get rewritten.
+const NAT_EVERY = 30 * DAY;
+export const needsNatural = c => !c.keep && !(c.natAt > Date.now() - NAT_EVERY);
+export const natSnap = c => JSON.stringify([c.fr, c.en, c.ex, c.drill, c.lesson]);
+const PATHS = { fr: ['fr'], en: ['en'], ex: ['ex'], exEn: ['exEn'],
+  cloze_before: ['drill', 'cloze', 'before'], cloze_after: ['drill', 'cloze', 'after'], cloze_en: ['drill', 'cloze', 'en'],
+  convo_a: ['drill', 'convo', 'a'], convo_a_en: ['drill', 'convo', 'aEn'], convo_before: ['drill', 'convo', 'before'], convo_after: ['drill', 'convo', 'after'], convo_en: ['drill', 'convo', 'en'],
+  meant: ['lesson', 'meant'], rule: ['lesson', 'rule'], ex1_fr: ['lesson', 'ex', 0, 0], ex1_en: ['lesson', 'ex', 0, 1], ex2_fr: ['lesson', 'ex', 1, 0], ex2_en: ['lesson', 'ex', 1, 1],
+  gap_before: ['lesson', 'gap', 'before'], gap_after: ['lesson', 'gap', 'after'], gap_en: ['lesson', 'gap', 'en'], wrong1: ['lesson', 'gap', 'wrong', 0], wrong2: ['lesson', 'gap', 'wrong', 1],
+  say_en: ['lesson', 'say', 'en'], say_fr: ['lesson', 'say', 'fr'] };
+export const NAT_FIELDS = Object.keys(PATHS);
+const walk = (o, path) => path.reduce((x, k) => x?.[k], o);
+export const cardFields = c => Object.fromEntries(NAT_FIELDS.map(f => [f, walk(c, PATHS[f])]).filter(([, v]) => typeof v === 'string' && v));
+const plain = t => String(t || '').normalize('NFD').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+// list: [{id, snap}] as sent; a card that changed meanwhile is left for next time. Returns how many were rewritten.
+export function applyNatural(list, items) {
+  const changed = [];
+  update(s => {
+    for (const { id, snap } of list) {
+      const card = s.cards[id]; if (!card || natSnap(card) !== snap) continue;
+      card.natAt = Date.now();
+      const it = items.find(x => x.id === id); if (!it?.changes?.length) continue;
+      const prev = JSON.parse(JSON.stringify({ fr: card.fr, en: card.en, ex: card.ex || '', exEn: card.exEn || '', drill: card.drill || null, lesson: card.lesson || null }));
+      const next = JSON.parse(JSON.stringify(prev)), locked = CURATED.includes(card.src), was = [];
+      for (const { field, value } of it.changes) {
+        const path = PATHS[field], old = path && walk(next, path);
+        if (typeof old !== 'string' || (locked && path.length === 1)) continue;
+        const side = /_(before|after)$/.exec(field)?.[1];
+        let v = side ? String(value).replace(/\s+/g, ' ') : String(value).trim();
+        if (side === 'before') { v = v.trimStart(); if (v && !/[\s'’«(-]$/.test(v)) v += ' '; }
+        if (side === 'after') { v = v.trimEnd(); if (/^[\p{L}\d?!:;»]/u.test(v)) v = ' ' + v; }
+        if ((!v && !side) || v === old) continue;
+        const at = walk(next, path.slice(0, -1)); at[path.at(-1)] = v;
+        if (!side) was.push(old);
+      }
+      // The sentence to say must still use what the card teaches, or a right answer would be marked wrong.
+      if (next.fr === prev.fr && next.lesson?.say && next.lesson.say.fr !== prev.lesson.say.fr && !plain(next.lesson.say.fr).includes(plain(next.fr))) next.lesson.say = prev.lesson.say;
+      if (JSON.stringify(next) === JSON.stringify(prev)) continue;
+      Object.assign(card, next);
+      // New French: its exercises were built around the old one, so they're written again (see needsReview).
+      if (next.fr !== prev.fr) { delete card.drill; delete card.lesson; delete card.alt; card.reviewed = true; delete card.reviewTries; }
+      changed.push({ id, prev, was: was[0] || '', reason: it.reason || '' });
+    }
+    if (changed.length) {
+      const p = s.cleanup || { removed: [], changed: [] };
+      s.cleanup = { ...p, date: Date.now(), changed: [...changed, ...p.changed].slice(0, 80) };
+    }
+  });
+  return changed.length;
 }
 // Bring back a card the review removed; it won't be removed again.
 export function restoreCard(id) {
@@ -311,7 +367,7 @@ export function applySpanish(cards, items) {
       const card = s.cards[c.id]; if (!card) continue;
       const it = items.find(x => x.id === c.id);
       if (!it || !it.en) { card.esTries = (card.esTries || 0) + 1; continue; }
-      card.en = it.en; if (card.exEn && it.exEn) card.exEn = it.exEn;
+      if (card.src !== 'verbs') card.en = it.en; if (card.exEn && it.exEn) card.exEn = it.exEn;
       const d = card.drill;
       if (d?.cloze && it.cloze_en) d.cloze.en = it.cloze_en;
       if (d?.convo) { if (it.convo_a_en) d.convo.aEn = it.convo_a_en; if (it.convo_en) d.convo.en = it.convo_en; }

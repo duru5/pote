@@ -2,7 +2,7 @@
 // The SDK (official @anthropic-ai/sdk 1.18.0, bundled into vendor/) loads lazily.
 const SDK_URL = '../vendor/anthropic-sdk.mjs';
 let Anthropic = null;
-import { S, update, topTags, openMistakes } from './store.js';
+import { S, update, topTags, openMistakes, NAT_FIELDS, cardFields } from './store.js';
 
 const MODEL = 'claude-opus-5-5';      // grading, check-ins, debriefs, kits, stories
 const FAST = 'claude-sonnet-5-5';      // quick drill checks and chat turns: half the price
@@ -60,6 +60,10 @@ Voice: warm, casual, a little teasing (never mean). You tutoie. Explanations are
 Teach real French as people speak it in 2026: dropped "ne", "on" for "nous", fillers (du coup, en fait, genre), current slang, verlan, anglicismes, and swear words when natural. Always be honest about register (courant / familier / argot / vulgaire) so the learner knows when something is fine to say. Flag slang that sounds dated or try-hard.
 
 LANGUAGE RULE: the app's base language is SPANISH. Every translation, explanation, note, "why", summary, tip and question you write for the learner is in Spanish, never English. Some JSON fields are named "en" or "*_en" for historical reasons: they hold the SPANISH translation.
+
+REAL CONVERSATION RULE: every French sentence you write must be something a Parisian would actually say out loud in that situation. Say each thing once: never stack two markers that do the same job ("Franchement, … c'est la vérité", "En fait, en réalité…", "du coup donc"), no padding added just to fit a word in, no textbook word order. The Spanish must be just as natural.
+
+WHO RULE: Spanish drops the subject, so "van a poder" can be ustedes (vous) or ellos (ils), and "va" can be él, ella or usted (vous). Whenever the learner has to produce French from Spanish, the Spanish must make the person unmistakable: write ustedes / usted / ellos / ellas / él / ella (or name them: "mis papás van a poder"). Say whether it's formal: for one person use tú for « tu » and usted for « vous »; if the scene doesn't show it, add "(formal)" or "(informal)".
 
 Learner profile:
 - Speaks English and Spanish; chose Spanish as the base language to keep practising it too, and because French and Spanish share structures, sayings and cognates. Point out those bridges (and false friends) when they help.
@@ -167,7 +171,7 @@ export async function checkAnswer(prompt, answer, models = []) {
 ${models.length ? `Reference answers: ${models.join(' | ')}` : ''}
 Their answer: "${answer}"
 
-Grade it. verdict: parfait (natural and correct; small accent slips are fine), presque (understandable with errors or stiff), pas_encore (wrong meaning or mostly not French). score 0–100. better: their answer minimally corrected. natural: how a Parisian would say it. why: one or two short lines in Spanish, chill tone. corrections: only real errors in the learner's own words (each fix keeps their meaning; never "you should have said something else", never style preferences when their French was already correct, never accent-only slips). Empty if the answer was fine or wasn't a real attempt ("idk", "no sé", English, Spanish).` }],
+Grade it. verdict: parfait (natural and correct; small accent slips are fine), presque (understandable with errors or stiff), pas_encore (wrong meaning or mostly not French). score 0–100. better: their answer minimally corrected. natural: how a Parisian would say it. why: one or two short lines in Spanish, chill tone. If the Spanish doesn't make clear who it's about or how formal it is, any person or tu/vous it allows is correct: never mark that down. corrections: only real errors in the learner's own words (each fix keeps their meaning; never "you should have said something else", never style preferences when their French was already correct, never accent-only slips). Empty if the answer was fine or wasn't a real attempt ("idk", "no sé", English, Spanish).` }],
   });
 }
 
@@ -316,16 +320,17 @@ const REVIEW = obj({ items: arr(obj({ id: str, verdict: { type: 'string', enum: 
 const cut = (x, n) => String(x || '').replace(/\s+/g, ' ').slice(0, n);
 export async function reviewCards(list, others = []) {
   const line = c => c.kind === 'fix'
-    ? `- id ${c.id} · MISTAKE card (from ${c.src}): wrote « ${cut(c.orig, 120)} » → correction « ${cut(c.fr, 120)} »${c.en ? ` · why: ${cut(c.en, 200)}` : ''}${c.ctx ? ` · their sentence: « ${cut(c.ctx, 200)} »` : ''}`
-    : `- id ${c.id} · WORD card (from ${c.src})${c.reviewed || c.keep || ['slang', 'kit'].includes(c.src) ? ' · LOCKED (verdict keep, only write the exercises)' : ''}: « ${cut(c.fr, 120)} » = ${cut(c.en, 120)}${c.ex ? ` · example « ${cut(c.ex, 140)} » (${cut(c.exEn, 140)})` : ''}`;
+    ? `- id ${c.id} · MISTAKE card (from ${c.src}): wrote « ${cut(c.orig, 120)} » → correction « ${cut(c.fr, 120)} »${c.en ? ` · why: ${cut(c.en, 200)}` : ''}${c.ctx ? ` · their sentence: « ${cut(c.ctx, 200)} »` : ''}${c.reviewed ? ' · LOCKED (verdict keep, fr stays exactly as is, only write the lesson)' : ''}`
+    : `- id ${c.id} · WORD card (from ${c.src})${c.reviewed || c.keep || ['slang', 'kit', 'verbs'].includes(c.src) ? ' · LOCKED (verdict keep, only write the exercises)' : ''}: « ${cut(c.fr, 120)} » = ${cut(c.en, 120)}${c.ex ? ` · example « ${cut(c.ex, 140)} » (${cut(c.exEn, 140)})` : ''}`;
   const rest = others.length ? `\n\nOther cards already in the deck (for spotting duplicates only, don't return them): ${others.map(c => `« ${cut(c.fr, 60)} »`).join(', ')}` : '';
   return (await ask({ feat: 'exercices', effort: 'low', schema: REVIEW, max_tokens: 16000, timeout: 240000,
     messages: [{ role: 'user', content: `Review these flashcards from the learner's spaced-repetition deck. Every card should teach something real that they'll use when speaking or texting. Return one item per card, same id.
 
 verdict:
 - drop when the card is junk: the learner's original was already fine French and the "correction" is only another way to say it; the correction changes the meaning or answers a different question; only an accent or capital is missing (the app already accepts those); it's a name, a typo of a non-word with nothing to learn, or garbled; it repeats the lesson of another card (keep the clearest one, drop the others); a word card whose French is not a real reusable expression.
-- fix when the card is worth keeping but badly made: the correction should be the minimal fixed form of exactly what they wrote (no "a / b" alternatives, no parentheses); why should be one plain line in Spanish; a word card's en must be in Spanish, what a native Spanish speaker would say (e.g. "van a hacer", not "ellos · hacer · futuro"); any card still in English must be fixed into Spanish; a word card's example must contain the French and match it.
+- fix when the card is worth keeping but badly made: the correction should be the minimal fixed form of exactly what they wrote (no "a / b" alternatives, no parentheses); why should be one plain line in Spanish; a word card's en must be in Spanish, what a native Spanish speaker would say, always with the subject when the verb form leaves it open (e.g. "ustedes van a hacer", never a bare "van a hacer" or "ellos · hacer · futuro"); any card still in English must be fixed into Spanish; a word card's example must contain the French and match it.
 - keep when it's already good.
+Apply the REAL CONVERSATION RULE and the WHO RULE to everything you write: all examples, exercises and their Spanish (cloze_en, convo_en, gap_en, say_en…).
 reason: 2–8 words in Spanish saying why (shown to the learner, e.g. "tu versión ya estaba bien", "misma lección que c'est pas grave", "traducción más clara").
 ctx_ok: for a mistake card, false if "their sentence" doesn't actually contain what they wrote; true otherwise (and for word cards).
 fr, en: the final French and Spanish for the card (mistake card: fr = correction, en = the one-line why in Spanish). ex, exEn: the final example and its Spanish for a word card, "" for mistake cards. On keep, repeat the card's current values (translated to Spanish if they were in English).
@@ -346,6 +351,27 @@ mean_wrong1, mean_wrong2: "" for mistake cards and drops.
 
 Cards:
 ${list.map(line).join('\n')}${rest}` }],
+  })).items;
+}
+
+// Regular read-through of the deck: does each sentence sound like a real conversation, and does the Spanish say who it's about?
+// Only the fields that need it come back, so a clean batch costs almost nothing to answer.
+const NATURAL = obj({ items: arr(obj({ id: str, reason: str, changes: arr(obj({ field: { type: 'string', enum: NAT_FIELDS }, value: str })) })) });
+export async function naturalCards(list) {
+  const line = c => `- id ${c.id} · ${c.kind === 'fix' ? 'MISTAKE' : 'WORD'} card${['slang', 'kit', 'verbs'].includes(c.src) ? ' · fr, en, ex, exEn LOCKED' : ''} · ${Object.entries(cardFields(c)).map(([k, v]) => `${k}: « ${v.replace(/\s+/g, ' ').slice(0, 260)} »`).join(' · ')}`;
+  return (await ask({ feat: 'exercices', effort: 'low', schema: NATURAL, max_tokens: 12000, timeout: 240000,
+    messages: [{ role: 'user', content: `Conversation check. Read these flashcards out loud in your head, as a Parisian talking to a friend, and return ONLY the cards with a real problem (an empty list is a good answer). Don't change things that are merely a matter of taste.
+
+Problems to fix:
+1. Not how people talk: redundant ("Franchement, le resto était super bon, c'est la vérité": « franchement » already says it, so « Franchement, le resto était super bon. »), padded to fit a word in, stiff or bookish, odd word order, a situation nobody would be in, a reply that doesn't answer the line before it.
+2. The French expected doesn't match the Spanish asked: it says more, less or something else than the Spanish.
+3. WHO RULE broken: the learner sees the Spanish and must produce the French, but the Spanish leaves the person open ("van a poder" → « vous allez pouvoir » or « ils vont pouvoir »?) or tu/vous can't be known.
+
+How the fields work: cloze_before + fr + cloze_after is one sentence (cloze_en its Spanish); convo_a is said to the learner, convo_before + fr + convo_after is the reply (convo_en); gap_before + fr + gap_after is one sentence (gap_en), wrong1 and wrong2 are its wrong options; say_en is what the learner is asked to say and say_fr the expected answer, which must contain fr. On a MISTAKE card fr is the correction and en the one-line why.
+For each problem card: id, reason (2–8 words in Spanish, shown to the learner, e.g. "sonaba redundante", "no decía si era ustedes o ellos"), changes = only the fields to replace, with their full new value. Change French and its Spanish together so they still match, and keep fr inside its sentences. Change fr itself only when the card's own French is the problem (then also change en on a WORD card). Only use fields the card has; never the LOCKED ones.
+
+Cards:
+${list.map(line).join('\n')}` }],
   })).items;
 }
 

@@ -336,3 +336,4 @@ body.sheet-open main { padding-bottom: 200px; }
 .weekbars .wb { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; }
 .weekbars .col { width: 100%; border-radius: 6px 6px 3px 3px; }
 .weekbars b { font-size: 11px; } .weekbars span { color: var(--ink-soft, #7a7f8c); font-size: 10px; white-space: nowrap; }
+.who-hint { margin: 0 0 10px; }

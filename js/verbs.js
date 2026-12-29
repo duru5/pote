@@ -2,7 +2,7 @@
 // présent (now), passé composé (what happened), futur proche (aller + verb: what's going to happen).
 // pres = [je, tu, il/elle/on, nous, vous, ils/elles]; aux = auxiliary in the passé composé; pp = past participle.
 export const PRON = ['je', 'tu', 'il', 'nous', 'vous', 'ils'];
-export const PRON_EN = ['yo', 'tú', 'él / ella', 'nosotros', 'ustedes / usted', 'ellos / ellas'];
+export const PRON_EN = ['yo', 'tú (informal)', 'él / ella', 'nosotros', 'ustedes, o usted (formal)', 'ellos / ellas'];
 
 export const VERBS = [
   { inf: 'être', en: 'ser / estar', pres: ['suis', 'es', 'est', 'sommes', 'êtes', 'sont'], aux: 'avoir', pp: 'été', ex: "J'ai été malade toute la semaine." },
@@ -54,4 +54,60 @@ export function variants(v, i, t) {
   if (i === 5) out.push(base.replace(/^ils /, 'elles '));
   if (i === 0 && t === 'pres' && v.inf === 'être') out.push('chuis', "j'suis");
   return out;
+}
+
+// Spanish forms [yo, tú, él, nosotros, ellos/ustedes]: present and past. The subject is always written out, because
+// "van a poder" alone can be ustedes (vous) or ellos (ils).
+const ES = {
+  'être': ['soy eres es somos son', 'fui fuiste fue fuimos fueron', 'ser'],
+  'avoir': ['tengo tienes tiene tenemos tienen', 'tuve tuviste tuvo tuvimos tuvieron', 'tener'],
+  'aller': ['voy vas va vamos van', 'fui fuiste fue fuimos fueron', 'ir'],
+  'faire': ['hago haces hace hacemos hacen', 'hice hiciste hizo hicimos hicieron', 'hacer'],
+  'pouvoir': ['puedo puedes puede podemos pueden', 'pude pudiste pudo pudimos pudieron', 'poder'],
+  'vouloir': ['quiero quieres quiere queremos quieren', 'quise quisiste quiso quisimos quisieron', 'querer'],
+  'dire': ['digo dices dice decimos dicen', 'dije dijiste dijo dijimos dijeron', 'decir'],
+  'venir': ['vengo vienes viene venimos vienen', 'vine viniste vino vinimos vinieron', 'venir'],
+  'prendre': ['tomo tomas toma tomamos toman', 'tomé tomaste tomó tomamos tomaron', 'tomar'],
+  'savoir': ['sé sabes sabe sabemos saben', 'supe supiste supo supimos supieron', 'saber'],
+  'voir': ['veo ves ve vemos ven', 'vi viste vio vimos vieron', 'ver'],
+  'devoir': ['debo debes debe debemos deben', 'debí debiste debió debimos debieron', 'deber'],
+  'mettre': ['pongo pones pone ponemos ponen', 'puse pusiste puso pusimos pusieron', 'poner'],
+  'parler': ['hablo hablas habla hablamos hablan', 'hablé hablaste habló hablamos hablaron', 'hablar'],
+  'aimer': ['amo amas ama amamos aman', 'amé amaste amó amamos amaron', 'amar'],
+  'sortir': ['salgo sales sale salimos salen', 'salí saliste salió salimos salieron', 'salir'],
+  'partir': ['me_voy te_vas se_va nos_vamos se_van', 'me_fui te_fuiste se_fue nos_fuimos se_fueron', 'irse'],
+  'comprendre': ['entiendo entiendes entiende entendemos entienden', 'entendí entendiste entendió entendimos entendieron', 'entender'],
+  'attendre': ['espero esperas espera esperamos esperan', 'esperé esperaste esperó esperamos esperaron', 'esperar'],
+  'boire': ['bebo bebes bebe bebemos beben', 'bebí bebiste bebió bebimos bebieron', 'beber'],
+};
+const ES_WHO = ['yo', 'tú', 'él / ella', 'nosotros', 'ustedes', 'ellos / ellas'];
+export function spanish(v, i, t) {
+  const [pres, past, inf] = ES[v.inf], k = Math.min(i, 4);
+  const form = t === 'fp' ? (v.inf === 'partir' ? `${['me', 'te', 'se', 'nos', 'se'][k]} ${ES.aller[0].split(' ')[k]} a ir` : `${ES.aller[0].split(' ')[k]} a ${inf}`)
+    : (t === 'pc' ? past : pres).split(' ')[k].replace('_', ' ');
+  // "hablamos", "salimos"… are the same now and in the past: say which one.
+  const same = t !== 'fp' && pres.split(' ')[k] === past.split(' ')[k] ? (t === 'pc' ? ', ayer' : ', ahora') : '';
+  return `${ES_WHO[i]} ${form}${same}${i === 4 ? ' (o usted, formal)' : ''}`;
+}
+// Card ids look like vb:pouvoir|fp|4.
+export function verbOfCard(id) {
+  const [inf, t, i] = String(id).replace(/^vb:/, '').split('|'), v = VERBS.find(x => x.inf === inf);
+  return v && TENSES[t] && PRON[+i] ? { v, i: +i, t } : null;
+}
+// Multiple choice: the right form plus 3 believable wrong ones, each with a one-line reason (Spanish). The pronoun is
+// the same in all four, so only the conjugation decides: another tense, another person's ending, avoir instead of être.
+const WHO = ['je', 'tu', 'il / elle / on', 'nous', 'vous', 'ils / elles'];
+export function choices(v, i, t, rnd = Math.random) {
+  const mix = a => a.map(x => [rnd(), x]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+  const p = PRON[i], right = conj(v, i, t), pp = conj(v, i, 'pc').split(' ').pop();
+  const tense = mix(Object.keys(TENSES).filter(k => k !== t)).map(k => ({ fr: conj(v, i, k), why: `Eso es ${TENSES[k].fr}: ${spanish(v, i, k)}.` }));
+  const person = mix([0, 1, 2, 3, 4, 5].filter(j => j !== i)).map(j => {
+    const w = t === 'pres' ? v.pres[j] : t === 'fp' ? ALLER[j] : (v.aux === 'être' ? ETRE : AVOIR)[j];
+    return { fr: elide(p, w) + (t === 'pres' ? '' : ' ' + (t === 'fp' ? v.inf : pp)), why: `« ${w} » va con « ${WHO[j]} », no con « ${WHO[i]} ».` };
+  });
+  // Not for sortir: "j'ai sorti le chien" is fine French.
+  const aux = t === 'pc' && v.aux === 'être' && v.inf !== 'sortir' ? [{ fr: elide(p, AVOIR[i]) + ' ' + pp, why: `En passé composé, « ${v.inf} » va con être, no con avoir.` }] : [];
+  const seen = new Set(variants(v, i, t)), out = [];
+  for (const c of [tense[0], ...aux, ...person, ...tense.slice(1)]) if (out.length < 3 && !seen.has(c.fr)) { seen.add(c.fr); out.push(c); }
+  return mix([{ fr: right, ok: true }, ...out]);
 }

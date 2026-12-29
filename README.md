@@ -4,7 +4,7 @@ A pocket French tutor that talks like a friend. Mini-lessons of 2–10 minutes, 
 
 **Install on your phone:** see [SETUP.md](SETUP.md).
 
-**Base language: Spanish** (since v2.0). Translations, explanations and the subtitles under the app's French are in Spanish; the French you learn is unchanged. In code, translation fields are still named `en` / `*_en` (they hold Spanish). Multiple-choice questions have near-miss wrong answers and a "Je sais pas" button, so a lucky guess never counts as learning.
+**Base language: Spanish** (since v2.0). Translations, explanations and the subtitles under the app's French are in Spanish; the French you learn is unchanged. In code, translation fields are still named `en` / `*_en` (they hold Spanish). Multiple-choice questions have near-miss wrong answers and a "Je sais pas" button, so a lucky guess never counts as learning. Every session includes multiple-choice verb rounds in mixed tenses, and the deck is reread regularly so its sentences sound like real conversation and the Spanish says who it's about.
 
 ## What's inside
 
