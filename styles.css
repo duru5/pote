@@ -282,6 +282,7 @@ h1 > .en-sub { font-size: 14px; margin-top: 2px; } h2 > .en-sub, h3 > .en-sub { 
 .chip-toggle.on { background: var(--ink); color: #fff; border-color: var(--ink); } .chip-toggle.on small { color: #D8DCEA; }
 table.conj, table.trend { width: 100%; border-collapse: collapse; font-size: 14px; }
 table.conj th, table.trend th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); text-align: left; font-weight: 600; padding: 4px 4px 8px; }
+table.conj { table-layout: fixed; } table.conj + table.conj { margin-top: 18px; }
 table.conj td, table.trend td { padding: 7px 4px; border-top: 1px solid var(--line); }
 .chart-title { font-size: 13px; font-weight: 600; margin: 16px 0 6px; color: var(--ink); }
 .bars-v { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; height: 84px; align-items: end; border-bottom: 1px solid var(--line); }

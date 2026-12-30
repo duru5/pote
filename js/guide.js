@@ -90,7 +90,7 @@ export const GUIDE = `
 <div class="card tint-peche">
   <h3>💪 Leçons → Entraînement</h3>
   <ul class="guide-list">
-    <li><b>Verb gym</b>: 60 segundos, todas las formas verbales que puedas escribir. 20 verbos × 3 tiempos (ahora, pasado, “voy a”). Practica las formas que más fallas, y cada fallo se vuelve tarjeta. Además, <b>todas las sesiones traen rondas de verbos de opción múltiple</b> con los tiempos mezclados (1 ronda en 2 min, 2 en 5 min, 3 en 10 min): ves una frase en español, completas la misma en francés y, si fallas, te dice por qué. Las que fallas vuelven primero.</li>
+    <li><b>Verb gym</b>: 60 segundos, todas las formas verbales que puedas escribir. 20 verbos × 4 tiempos (ahora, pasado, “voy a ir”, “iré”). Practica las formas que más fallas, y cada fallo se vuelve tarjeta. Además, <b>todas las sesiones traen rondas de verbos de opción múltiple</b> con los tiempos mezclados (1 ronda en 2 min, 2 en 5 min, 3 en 10 min): ves una frase en español, completas la misma en francés y, si fallas, te dice por qué. Las que fallas vuelven primero.</li>
     <li><b>Dialogues</b>: conversaciones que funcionan <b>sin conexión</b>. Intenta tu propia respuesta primero y luego elige la más natural de 3. Perfecto para un avión.</li>
     <li><b>Kit situation</b>: ¿se viene algo (una cena con franceses, un viaje)? Descríbelo y Pote te arma un kit: frases que vas a necesitar, preguntas que te van a hacer, tips y una simulación para ensayar. Se guarda para usarlo sin conexión.</li>
     <li><b>Écoute du jour</b>: un canal francés al día, abierto en sus YouTube Shorts (clips de un minuto o menos). Ve un clip sin subtítulos, luego con subtítulos, y anota lo que agarraste. Más abajo hay otros canales y una búsqueda por tema (videos de menos de 4 min).</li>

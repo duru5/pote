@@ -884,7 +884,7 @@ function pickVerbItem(tenses, avoid = '') {
 }
 // A round of different forms: tenses take turns, and forms you've been missing come back first.
 function pickVerbSet(n, used = []) {
-  const ts = shuffle(S().verbTenses || ['pres', 'pc', 'fp']), seen = new Set(used.map(x => vkey(x.v, x.i, x.t))), out = [];
+  const ts = shuffle(S().verbTenses || Object.keys(TENSES)), seen = new Set(used.map(x => vkey(x.v, x.i, x.t))), out = [];
   const add = x => { const k = vkey(x.v, x.i, x.t); if (seen.has(k)) return; seen.add(k); out.push(x); };
   const weak = shuffle(Object.entries(S().verbStats || {}).filter(([, r]) => r.n && r.ok / r.n < 0.6)).map(([k]) => verbOfCard(k)).filter(x => x && ts.includes(x.t));
   for (const x of weak) if (out.length < n / 2) add(x);
@@ -914,7 +914,7 @@ const verbCue = it => {
   <div class="es">${esc(x.who)} <b>${esc(x.verb)}</b> ${esc(x.rest)}.</div>
   <p class="small muted">En francés:</p>
   <div class="fr-gap"><span class="blank">______</span> ${esc(x.tail)}.</div>
-  <div class="what"><span class="inf">${esc(it.v.inf)}</span><span class="who">${PRON[it.i]}<small>${x.usted ? 'usted (formal)' : it.i === 4 ? 'ustedes' : esc(PRON_EN[it.i])}</small></span><span class="chip ${it.t === 'pres' ? 'sage' : it.t === 'pc' ? 'rose' : 'lavande'}">${TENSES[it.t].fr}</span></div></div>`;
+  <div class="what"><span class="inf">${esc(it.v.inf)}</span><span class="who">${PRON[it.i]}<small>${x.usted ? 'usted (formal)' : it.i === 4 ? 'ustedes' : esc(PRON_EN[it.i])}</small></span><span class="chip ${it.t === 'pres' ? 'sage' : it.t === 'pc' ? 'rose' : it.t === 'fp' ? 'lavande' : 'ciel'}">${TENSES[it.t].fr}</span></div></div>`;
 };
 // After answering: the whole sentence with the form in bold, and its Spanish.
 const verbAnswer = it => {
@@ -927,8 +927,8 @@ function viewVerbs(which) {
   if (which && which !== 'go') {
     const v = VERBS.find(x => x.inf === decodeURIComponent(which)); if (!v) return viewVerbs();
     render(`${topBar(v.inf, '#/verbs')}<p class="muted" style="margin:-6px 0 12px">${esc(v.en)}</p>
-      <div class="card"><table class="conj"><tr><th></th><th>présent</th><th>passé composé</th><th>futur proche</th></tr>
-      ${PRON.map((p, i) => `<tr><td class="muted">${i === 2 ? 'il/elle/on' : i === 5 ? 'ils/elles' : p}</td>${['pres', 'pc', 'fp'].map(t => `<td>${esc(conj(v, i, t).replace(/^(je |j'|tu |il |nous |vous |ils )/, m => m === "j'" ? "j'" : ''))}</td>`).join('')}</tr>`).join('')}</table></div>
+      <div class="card">${[['pres', 'pc'], ['fp', 'fs']].map(ts => `<table class="conj"><tr><th></th>${ts.map(t => `<th>${TENSES[t].fr}</th>`).join('')}</tr>
+      ${PRON.map((p, i) => `<tr><td class="muted">${i === 2 ? 'il/elle/on' : i === 5 ? 'ils/elles' : p}</td>${ts.map(t => `<td>${esc(conj(v, i, t).replace(/^(je |tu |il |nous |vous |ils )/, ''))}</td>`).join('')}</tr>`).join('')}</table>`).join('')}</div>
       <div class="card tint-beurre"><div class="row"><b style="flex:1">${esc(v.ex)}</b>${speakBtn(v.ex)}</div>
       <p class="small muted" style="margin:6px 0 0" data-nogloss>Passé composé con <b>${v.aux}</b>${v.aux === 'être' ? ': el participio concuerda como un adjetivo (elle est allée, ils sont allés).' : '.'}</p></div>`, 'lessons');
     return;
@@ -937,7 +937,7 @@ function viewVerbs(which) {
   const vs = s.verbStats || {};
   const weak = Object.entries(vs).filter(([, r]) => r.n >= 2 && r.ok / r.n < 0.6).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n).slice(0, 6);
   const tried = Object.values(vs).reduce((a, r) => a + r.n, 0);
-  const tsel = s.verbTenses || ['pres', 'pc', 'fp'];
+  const tsel = s.verbTenses || Object.keys(TENSES);
   render(`${topBar('Verb gym', '#/lessons')}
     <p class="muted" style="margin:-6px 0 14px" data-nogloss>20 verbos sostienen casi todas las conversaciones. 60 segundos, todas las formas que puedas. Acentos opcionales. Los fallos se vuelven tarjetas.</p>
     <div class="card">
@@ -950,7 +950,7 @@ function viewVerbs(which) {
     <div class="card" style="padding:4px 14px">${VERBS.map(v => `<div class="list-row" data-go="#/verbs/${encodeURIComponent(v.inf)}"><div class="meta"><b>${esc(v.inf)}</b><span>${esc(v.en)}</span></div></div>`).join('')}</div>`, 'lessons');
   $$('[data-go]').forEach(b => b.onclick = () => location.hash = b.dataset.go);
   $$('[data-t]').forEach(b => b.onclick = () => {
-    let t = S().verbTenses || ['pres', 'pc', 'fp'];
+    let t = S().verbTenses || Object.keys(TENSES);
     t = t.includes(b.dataset.t) ? t.filter(x => x !== b.dataset.t) : [...t, b.dataset.t];
     if (!t.length) return;
     update(x => { x.verbTenses = t; }); viewVerbs();
@@ -959,7 +959,7 @@ function viewVerbs(which) {
 }
 
 function verbRound() {
-  const tenses = S().verbTenses || ['pres', 'pc', 'fp'];
+  const tenses = S().verbTenses || Object.keys(TENSES);
   const end = Date.now() + 60000;
   let score = 0, tries = 0, it = pickVerbItem(tenses), missed = [], timer;
   render(`<div class="top"><a class="back" href="#/verbs" aria-label="Quitter">${I.back}</a><div class="progress"><i id="tbar" style="width:100%"></i></div><span class="small muted" id="sc">0</span></div>
@@ -2052,6 +2052,8 @@ function route() {
   }
 }
 st.migrateCards(byId); st.backfillContext(); st.refreshFromContent(byId); st.rescanEnglish();
+// v2.3: the futur simple is new; if tenses were picked by hand before, it joins them once (it can be turned off).
+if (!S().flags?.fsAdded) update(s => { if (s.verbTenses && !s.verbTenses.includes('fs')) s.verbTenses = [...s.verbTenses, 'fs']; s.flags = { ...(s.flags || {}), fsAdded: 1 }; });
 st.fixVerbCards(id => { const x = verbOfCard(id); if (!x) return null; const y = sentence(x.v, x.i, x.t); return { en: spanish(x.v, x.i, x.t), ex: y.fr, exEn: y.es }; });
 // Every card that didn't come from a curated list gets checked once by Pote (in the background,
 // in batches): junk is removed, weak cards rewritten, and mistake cards get a fill-the-blank sentence.
