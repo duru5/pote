@@ -257,9 +257,10 @@ export function applyReview(cards, items) {
   return log;
 }
 // Verb cards always say who: "ustedes van a poder (o usted, formal)", never a bare "van a poder" (vous or ils?).
-export function fixVerbCards(spanishOf) {
-  const todo = Object.values(state.cards).map(c => [c, c.src === 'verbs' && spanishOf(c.id)]).filter(([c, es]) => es && c.en !== es);
-  if (todo.length) update(() => { for (const [c, es] of todo) c.en = es; });
+// Their example is a sentence with that exact form, so the card can also be asked in context.
+export function fixVerbCards(textOf) {
+  const todo = Object.values(state.cards).map(c => [c, c.src === 'verbs' && textOf(c.id)]).filter(([c, x]) => x && Object.keys(x).some(k => c[k] !== x[k]));
+  if (todo.length) update(() => { for (const [c, x] of todo) Object.assign(c, x); });
 }
 // ---- Naturalness check (ai.naturalCards): every card is read again when it's new, then about once a month.
 // Sentences nobody would say, or Spanish that doesn't tell who it's about, get rewritten.

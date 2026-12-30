@@ -268,10 +268,14 @@ h1 > .en-sub { font-size: 14px; margin-top: 2px; } h2 > .en-sub, h3 > .en-sub { 
 
 /* v1.4 verb gym, dialogues, dashboard */
 .opt.meh { background: var(--beurre); border-color: #EAD9A5; }
-.verb-cue { text-align: center; padding: 6px 0 2px; }
-.verb-cue .who { font-family: 'Fraunces', serif; font-size: 30px; font-weight: 600; }
-.verb-cue .inf { font-family: 'Fraunces', serif; font-size: 24px; margin: 6px 0 10px; color: var(--bleu); }
-.verb-cue small { display: block; font-family: 'DM Sans', sans-serif; font-size: 12px; font-weight: 400; color: var(--muted); font-style: italic; }
+.verb-cue p { margin: 0 0 2px; }
+.verb-cue .es { font-size: 21px; line-height: 1.35; margin: 0 0 12px; }
+.verb-cue .es b { color: var(--bleu); }
+.verb-cue .fr-gap { font-family: 'Fraunces', serif; font-size: 23px; font-weight: 600; line-height: 1.35; }
+.verb-cue .what { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }
+.verb-cue .blank { color: transparent; min-width: 92px; }
+.verb-cue .inf { font-weight: 700; color: var(--bleu); }
+.verb-cue small { font-size: 12px; color: var(--muted); font-style: italic; margin-left: 5px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip-toggle { border: 1px solid var(--line); background: var(--card); border-radius: 14px; padding: 8px 12px; font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; text-align: left; }
 .chip-toggle small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
@@ -331,7 +335,7 @@ body.sheet-open main { padding-bottom: 200px; }
 .convo-mini .bubble { padding: 10px 14px; border-radius: 18px; max-width: 88%; font-size: 17px; line-height: 1.35; }
 .convo-mini .bubble.them { background: var(--bleu-soft, #E6EEF9); align-self: flex-start; border-bottom-left-radius: 6px; }
 .convo-mini .bubble.me { background: var(--beurre, #F8EBC4); color: var(--ink); align-self: flex-end; border-bottom-right-radius: 6px; }
-.convo-mini .blank, .fix-ctx .blank { display: inline-block; min-width: 64px; border-bottom: 2px solid var(--framboise, #D0566B); }
+.convo-mini .blank, .fix-ctx .blank, .verb-cue .blank { display: inline-block; min-width: 64px; border-bottom: 2px solid var(--framboise, #D0566B); }
 .weekbars { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; align-items: end; }
 .weekbars .wb { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; }
 .weekbars .col { width: 100%; border-radius: 6px 6px 3px 3px; }

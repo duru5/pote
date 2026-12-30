@@ -10,7 +10,7 @@ import * as daily from './daily.js';
 import * as gloss from './gloss.js';
 import { DIALOGUES } from './dialogues.js';
 import { SOURCES, shortSearch } from './ecoute.js';
-import { VERBS, TENSES, PRON, PRON_EN, conj, variants, choices, spanish, verbOfCard } from './verbs.js';
+import { VERBS, TENSES, PRON, PRON_EN, conj, variants, choices, spanish, verbOfCard, sentence } from './verbs.js';
 import { wordOfHour, localNow, FIRST as WH_FIRST, LAST as WH_LAST } from './wordhour.js';
 import * as bases from './bases.js';
 
@@ -445,7 +445,7 @@ const DRILLS = {
     let k = 0, right = 0;
     const advance = () => { k++; k < it.items.length ? step() : next(right >= Math.ceil(it.items.length * 0.66), { mode: it.typed ? 'type' : 'choice' }); };
     const choose = x => {
-      const opts = choices(x.v, x.i, x.t), form = conj(x.v, x.i, x.t);
+      const opts = choices(x.v, x.i, x.t);
       el.innerHTML = `${verbCue(x)}<div class="options" style="margin-top:14px">${opts.map((o, i) => `<button class="opt" data-i="${i}">${esc(o.fr)}</button>`).join('')}${IDK}</div>
         <div id="fb"></div><div class="small muted" style="margin-top:8px">${k + 1}/${it.items.length}</div>
         <div class="next-bar hidden" id="nb"><button class="btn block">Suivant</button></div>`;
@@ -455,8 +455,8 @@ const DRILLS = {
         const i = $('[data-idk]', el); i.disabled = true; if (!b) i.classList.add('chosen');
         if (b && !ok) b.classList.add('wrong');
         logVerb(x, ok, false);
-        $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'bad'}"><div class="row"><div style="flex:1"><b>${ok ? '✓ ' : ''}${esc(form)}</b> = ${esc(spanish(x.v, x.i, x.t))}</div>${speakBtn(form, 'tiny-btn')}</div>${o?.why ? `<div class="small">${esc(o.why)}</div>` : ''}</div>`;
-        speak(form); $('#nb', el).classList.remove('hidden');
+        $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'bad'}"><div class="row"><div style="flex:1">${ok ? '✓ ' : ''}${verbAnswer(x)}</div>${speakBtn(verbSentence(x).fr, 'tiny-btn')}</div>${o?.why ? `<div class="small">${esc(o.why)}</div>` : ''}</div>`;
+        speak(verbSentence(x).fr); $('#nb', el).classList.remove('hidden');
       };
       $$('.opt', el).forEach(b => b.onclick = () => pickOpt(b));
       $('[data-idk]', el).onclick = () => pickOpt(null);
@@ -473,8 +473,8 @@ const DRILLS = {
         if (done) return advance();
         const ok = checkVerb(x, $('#ans', el).value); done = true; if (ok) right++;
         logVerb(x, ok);
-        $('#fb', el).innerHTML = (ok ? '✓ ' : '✗ ') + '<b>' + esc(conj(x.v, x.i, x.t)) + '</b>';
-        speak(conj(x.v, x.i, x.t));
+        $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'bad'}">${ok ? '✓ ' : '✗ '}${verbAnswer(x)}</div>`;
+        speak(verbSentence(x).fr);
         $('#ok', el).textContent = 'Suivant';
       };
       $('#ok', el).onclick = go;
@@ -892,7 +892,8 @@ function pickVerbSet(n, used = []) {
   return shuffle(out);
 }
 function checkVerb(it, answer) {
-  const a = norm(answer);
+  // Just the form, or the whole sentence.
+  const end = ' ' + norm(verbSentence(it).tail); let a = norm(answer); if (a.endsWith(end)) a = a.slice(0, -end.length).trim();
   return variants(it.v, it.i, it.t).some(x => norm(x) === a || norm(x.replace(/^(je |j'|tu |il |elle |on |nous |vous |ils |elles )/, '')) === a);
 }
 // A miss while typing becomes a card. In multiple choice it doesn't (the form comes back in the next rounds), so the deck isn't flooded.
@@ -902,12 +903,24 @@ function logVerb(it, ok, card = true) {
     const k = vkey(it.v, it.i, it.t), r = s.verbStats[k] || { n: 0, ok: 0 };
     r.n++; if (ok) r.ok++; s.verbStats[k] = r;
   });
-  if (!ok && card) st.addCard({ id: 'vb:' + vkey(it.v, it.i, it.t), fr: conj(it.v, it.i, it.t), en: spanish(it.v, it.i, it.t), ex: it.v.ex, note: `${it.v.inf} · ${TENSES[it.t].fr}`, reg: 1 }, 'verbs', { known: true });
+  if (!ok && card) st.addCard({ id: 'vb:' + vkey(it.v, it.i, it.t), fr: conj(it.v, it.i, it.t), en: spanish(it.v, it.i, it.t), ex: sentence(it.v, it.i, it.t).fr, exEn: sentence(it.v, it.i, it.t).es, note: `${it.v.inf} · ${TENSES[it.t].fr}`, reg: 1 }, 'verbs', { known: true });
 }
-const verbCue = it => `
-  <div class="verb-cue"><div class="who">${PRON[it.i] === 'il' ? 'il / elle / on' : PRON[it.i] === 'ils' ? 'ils / elles' : PRON[it.i]}<small>${esc(PRON_EN[it.i])}</small></div>
-  <div class="inf">${esc(it.v.inf)}<small>${esc(it.v.en)}</small></div>
-  <span class="chip ${it.t === 'pres' ? 'sage' : it.t === 'pc' ? 'rose' : 'lavande'}">${TENSES[it.t].fr}</span><div class="small muted" style="margin-top:4px">${esc(TENSES[it.t].en)}</div></div>`;
+// The example sentence stays the same for as long as the question is on screen.
+const verbSentence = it => sentence(it.v, it.i, it.t, it.n ??= Math.floor(Math.random() * 4));
+// The question: a Spanish sentence, the French one with a hole, and which verb, person and tense it is.
+const verbCue = it => {
+  const x = verbSentence(it);
+  return `<div class="verb-cue" data-nogloss><p class="small muted">En español dirías:</p>
+  <div class="es">${esc(x.who)} <b>${esc(x.verb)}</b> ${esc(x.rest)}.</div>
+  <p class="small muted">En francés:</p>
+  <div class="fr-gap"><span class="blank">______</span> ${esc(x.tail)}.</div>
+  <div class="what"><span class="inf">${esc(it.v.inf)}</span><span class="who">${PRON[it.i]}<small>${x.usted ? 'usted (formal)' : it.i === 4 ? 'ustedes' : esc(PRON_EN[it.i])}</small></span><span class="chip ${it.t === 'pres' ? 'sage' : it.t === 'pc' ? 'rose' : 'lavande'}">${TENSES[it.t].fr}</span></div></div>`;
+};
+// After answering: the whole sentence with the form in bold, and its Spanish.
+const verbAnswer = it => {
+  const x = verbSentence(it), form = conj(it.v, it.i, it.t);
+  return `<b>${esc(x.fr.slice(0, form.length))}</b>${esc(x.fr.slice(form.length))}<div class="small">${esc(x.es)}</div>`;
+};
 
 function viewVerbs(which) {
   const s = S();
@@ -961,9 +974,9 @@ function verbRound() {
     tries++; if (ok) score++; else missed.push(it);
     logVerb(it, ok);
     $('#sc').textContent = score;
-    $('#fb').innerHTML = ok ? '<span style="color:var(--sauge-ink)">✓ ' + esc(conj(it.v, it.i, it.t)) + '</span>' : '✗ <b>' + esc(conj(it.v, it.i, it.t)) + '</b>';
+    $('#fb').innerHTML = ok ? '<span style="color:var(--sauge-ink)">✓ ' + esc(conj(it.v, it.i, it.t)) + '</span>' : '✗ ' + verbAnswer(it);
     if (!document.getElementById('cue')) return;
-    ok ? next() : setTimeout(next, 1100);
+    ok ? next() : setTimeout(next, 2200);
   };
   $('#ok').onclick = () => submit(false);
   $('#skip').onclick = () => submit(true);
@@ -2039,7 +2052,7 @@ function route() {
   }
 }
 st.migrateCards(byId); st.backfillContext(); st.refreshFromContent(byId); st.rescanEnglish();
-st.fixVerbCards(id => { const x = verbOfCard(id); return x && spanish(x.v, x.i, x.t); });
+st.fixVerbCards(id => { const x = verbOfCard(id); if (!x) return null; const y = sentence(x.v, x.i, x.t); return { en: spanish(x.v, x.i, x.t), ex: y.fr, exEn: y.es }; });
 // Every card that didn't come from a curated list gets checked once by Pote (in the background,
 // in batches): junk is removed, weak cards rewritten, and mistake cards get a fill-the-blank sentence.
 const CURATED = new Set(st.CURATED);
