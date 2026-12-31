@@ -23,7 +23,7 @@ Every mistake you make (journal, drills, conversations, check-ins) goes into a l
 
 - Plain HTML, CSS and JavaScript modules. No build step. Installable PWA with an offline cache (`sw.js`).
 - Claude API (`claude-opus-5-5`) through the official Anthropic TypeScript SDK, bundled in `vendor/` (rebuilt with esbuild from `@anthropic-ai/sdk`). Structured JSON outputs for grading. The API key is entered in the app and stored only on the device.
-- iOS text-to-speech for audio. Web Speech recognition only in conversations (mic button, call mode), when available.
+- iOS text-to-speech for audio. No speech recognition (unreliable in installed iPhone apps).
 - Push reminders: Web Push from a scheduled GitHub Action (`.github/workflows/nudge.yml`).
 - All progress lives in `localStorage` on the phone. Export and import are in Réglages.
 

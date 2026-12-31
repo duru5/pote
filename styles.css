@@ -261,8 +261,6 @@ h1 > .en-sub { font-size: 14px; margin-top: 2px; } h2 > .en-sub, h3 > .en-sub { 
 .ladder .past { background: var(--sauge); color: var(--ink); } .ladder .now { background: var(--ink); color: #fff; }
 
 /* v1.4 voice conversations */
-.bubble.blur .txt { filter: blur(6px); cursor: pointer; user-select: none; }
-.bubble.blur .txt::after { content: ''; }
 .btn.rec { background: var(--framboise) !important; color: #fff !important; animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: .7; } }
 

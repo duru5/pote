@@ -2,7 +2,7 @@ import { PHRASES, SLANG, SAY, LISTEN, GRAMMAR, READINGS, SCENARIOS, WRITE_PROMPT
 import * as st from './store.js';
 import { S, update, today, uid } from './store.js';
 import * as ai from './ai.js';
-import { speak, stopSpeaking, canListen, listen, similarity, diffWords, norm, frVoices, sortedVoices, voiceKey, voiceLabel, voiceQuality } from './speech.js';
+import { speak, stopSpeaking, similarity, diffWords, norm, frVoices, sortedVoices, voiceKey, voiceLabel, voiceQuality } from './speech.js';
 import { VAPID_PUBLIC } from './config.js';
 import { GUIDE } from './guide.js';
 import * as notif from './notif.js';
@@ -33,7 +33,6 @@ const I = {
   book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/><path d="M9 7h6"/></svg>',
   me: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
   play: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>',
-  mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>',
   back: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18 9 12l6-6"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
 };
@@ -779,7 +778,7 @@ function viewKit(id) {
         <details style="margin-top:6px"><summary class="small" style="color:var(--bleu)">Une réponse possible</summary><div class="ex"><div class="fr">${esc(q.answer)} ${speakBtn(q.answer, 'tiny-btn')}</div><div class="en">${esc(q.answer_en)}</div></div></details></div>`).join('')}</div>
       <div class="card tint-beurre"><b>Bon à savoir</b><ul style="padding-left:18px;margin:8px 0 0" data-nogloss>${k.tips.map(t => `<li class="small">${esc(t)}</li>`).join('')}</ul></div>
       <div class="card tint-lavande"><b>Répète la scène</b><p class="small" style="margin:4px 0 10px" data-nogloss>${esc(k.scenario.sub)} · Objetivo: ${esc(k.scenario.goal)}</p>
-        <div class="grid2"><a class="btn" href="#/convo/${k.scenario.id}">💬 Discuter</a><a class="btn soft" href="#/convo/${k.scenario.id}/appel">📞 Appel</a></div></div>
+        <a class="btn block" href="#/convo/${k.scenario.id}">💬 Discuter</a></div>
       <button class="btn small ghost" id="del" style="color:var(--framboise)">Supprimer ce kit</button>`, 'lessons');
     $('#addall').onclick = () => { let n = 0; k.phrases.forEach((v, i) => { if (st.addCard({ id: `kt:${k.id}:${i}`, fr: v.fr, en: v.en, note: v.note, reg: v.reg || 1 }, 'kit')) n++; }); toast(`${n} ajouté${n > 1 ? 's' : ''}`); };
     $('#del').onclick = () => { if (confirm('Supprimer ce kit ?')) { update(x => { x.kits = (x.kits || []).filter(y => y.id !== k.id); }); location.hash = '#/kit'; } };
@@ -1503,7 +1502,7 @@ function viewConvo(id) {
   const sc = SCENARIOS.find(x => x.id === id) || (S().kits || []).map(k => k.scenario).find(x => x.id === id);
   if (!sc) return viewLessons();
   const turns = [{ who: 'them', text: sc.opener, en: '' }];
-  let sugg = [], busy = false, call = location.hash.endsWith('/appel'), listening = false;
+  let sugg = [], busy = false;
   render(`
     ${topBar(esc(sc.title), '#/lessons#convos')}
     <div class="card tint-lavande flat" style="margin-top:-6px"><div class="small"><b>Ton objectif :</b> ${esc(sc.goal)}</div><div class="small muted" style="margin-top:4px">Écris comme tu peux, même en mélangeant. Touche « ES » pour traduire.</div></div>
@@ -1511,18 +1510,16 @@ function viewConvo(id) {
     <div class="chat" id="chat"></div>
     <div class="composer"><div class="inner">
       <div class="sug" id="sug"></div>
-      <div class="row" id="typerow"><textarea id="msg" placeholder="Réponds en français…" rows="1"></textarea>${canListen ? `<button class="btn soft" id="mic" style="padding:12px 14px" aria-label="Parler">${I.mic.replace('<svg', '<svg width="20" height="20"')}</button>` : ''}<button class="btn bleu" id="send" style="padding:12px 16px">→</button></div>
-      ${canListen ? `<button class="btn block bleu hidden" id="talk">${I.mic.replace('<svg', '<svg width="20" height="20"')} Appuie et parle</button>` : ''}
-      <div class="row between" style="margin-top:6px"><button class="btn ghost small" id="help">Aide-moi</button>${canListen ? `<button class="btn ghost small" id="callmode">📞 Mode appel</button>` : ''}<button class="btn ghost small" id="end">Terminer & débrief</button></div>
+      <div class="row" id="typerow"><textarea id="msg" placeholder="Réponds en français…" rows="1"></textarea><button class="btn bleu" id="send" style="padding:12px 16px">→</button></div>
+      <div class="row between" style="margin-top:6px"><button class="btn ghost small" id="help">Aide-moi</button><button class="btn ghost small" id="end">Terminer & débrief</button></div>
     </div></div>`, null);
   const chat = $('#chat');
   const draw = () => {
     chat.innerHTML = turns.map((t, i) => t.who === 'them'
-      ? `<div class="bubble them ${call ? 'blur' : ''}"><span class="txt">${esc(t.text)}</span><div class="acts"><button data-say="${esc(t.text)}">▶ Écouter</button>${t.en ? `<button data-en="${i}">ES</button>` : ''}</div><div class="tr hidden" id="en${i}">${esc(t.en)}</div></div>`
+      ? `<div class="bubble them"><span class="txt">${esc(t.text)}</span><div class="acts"><button data-say="${esc(t.text)}">▶ Écouter</button>${t.en ? `<button data-en="${i}">ES</button>` : ''}</div><div class="tr hidden" id="en${i}">${esc(t.en)}</div></div>`
       : `<div class="bubble me">${esc(t.text)}</div>${t.corr ? `<div class="tipnote">💡 <b>${esc(t.corr.fixed)}</b><br><span class="small">${esc(t.corr.why)}</span></div>` : ''}`).join('')
       + (busy ? `<div class="bubble them"><span class="typing"><i></i><i></i><i></i></span></div>` : '');
     $$('[data-en]', chat).forEach(b => b.onclick = () => $('#en' + b.dataset.en).classList.toggle('hidden'));
-    $$('.bubble.blur .txt', chat).forEach(b => b.onclick = () => b.parentElement.classList.remove('blur'));
     $('#sug').innerHTML = sugg.map(s => `<button>${esc(s)}</button>`).join('');
     $$('#sug button').forEach(b => b.onclick = () => { $('#msg').value = b.textContent; $('#msg').focus(); });
     window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
@@ -1539,28 +1536,10 @@ function viewConvo(id) {
       turns.push({ who: 'them', text: r.reply, en: r.reply_en });
       sugg = r.suggestions || [];
       busy = false; draw(); speak(r.reply, { auto: true }); st.tick();
-      update(s => { s.stats = s.stats || {}; s.stats.convoTurns = (s.stats.convoTurns || 0) + 1; if (call) s.stats.spokenTurns = (s.stats.spokenTurns || 0) + 1; });
+      update(s => { s.stats = s.stats || {}; s.stats.convoTurns = (s.stats.convoTurns || 0) + 1; });
     } catch (e) { busy = false; turns.pop(); draw(); chat.insertAdjacentHTML('beforeend', errorCard(e)); $('#msg').value = text; }
   };
   $('#send').onclick = send;
-  // Voice: the mic fills the box (edit, then send). Call mode: talk only, replies are heard first and their text is blurred.
-  const hear = async (btn, auto) => {
-    if (listening || busy) return;
-    stopSpeaking(); listening = true; const was = btn.innerHTML; btn.classList.add('rec'); btn.innerHTML = auto ? '● J\'écoute… parle' : '●';
-    try { const alts = await listen({ maxMs: 15000 }); $('#msg').value = alts[0] || ''; if (auto && alts[0]) send(); }
-    catch (e) { toast(e.message === 'not-allowed' ? 'Autorise le micro dans Réglages iPhone' : 'Rien entendu, réessaie'); }
-    listening = false; btn.classList.remove('rec'); btn.innerHTML = was;
-  };
-  const setCall = on => {
-    call = on;
-    $('#typerow').classList.toggle('hidden', on); const t = $('#talk'); if (t) t.classList.toggle('hidden', !on);
-    const c = $('#callmode'); if (c) c.textContent = on ? '⌨️ Mode texte' : '📞 Mode appel';
-    draw();
-  };
-  if ($('#mic')) $('#mic').onclick = () => hear($('#mic'), false);
-  if ($('#talk')) $('#talk').onclick = () => hear($('#talk'), true);
-  if ($('#callmode')) $('#callmode').onclick = () => setCall(!call);
-  if (call) setCall(true);
   $('#msg').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
   $('#help').onclick = () => {
     if (sugg.length) { $('#sug').scrollIntoView(); return; }

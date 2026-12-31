@@ -1,4 +1,4 @@
-// Text-to-speech (built into iOS) and optional speech recognition for "Répète".
+// Text-to-speech (built into iOS). No speech recognition: on iPhone it froze the installed app.
 import { S } from './store.js';
 
 const synth = window.speechSynthesis;
@@ -66,24 +66,7 @@ export const stopSpeaking = () => synth && synth.cancel();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') stopSpeaking(); });
 window.addEventListener('pagehide', () => stopSpeaking());
 
-const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-export const canListen = !!Rec;
-
-export function listen({ maxMs = 8000 } = {}) {
-  return new Promise((resolve, reject) => {
-    if (!Rec) return reject(new Error('unsupported'));
-    const r = new Rec();
-    r.lang = 'fr-FR'; r.interimResults = false; r.maxAlternatives = 3;
-    let done = false;
-    r.onresult = e => { done = true; resolve([...e.results[0]].map(a => a.transcript)); };
-    r.onerror = e => { if (!done) reject(new Error(e.error)); };
-    r.onend = () => { if (!done) reject(new Error('no-speech')); };
-    r.start();
-    setTimeout(() => { try { r.stop(); } catch {} }, maxMs);
-  });
-}
-
-// Similarity for dictation / repeat: word-level, accent- and punctuation-insensitive.
+// Similarity for dictation: word-level, accent- and punctuation-insensitive.
 export function norm(s) {
   return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/[’']/g, ' ').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();

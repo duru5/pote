@@ -97,7 +97,7 @@ export const GUIDE = `
     <li><b>Kit situation</b>: ¿se viene algo (una cena con franceses, un viaje)? Descríbelo y Pote te arma un kit: frases que vas a necesitar, preguntas que te van a hacer, tips y una simulación para ensayar. Se guarda para usarlo sin conexión.</li>
     <li><b>Écoute du jour</b>: un canal francés al día, abierto en sus YouTube Shorts (clips de un minuto o menos). Ve un clip sin subtítulos, luego con subtítulos, y anota lo que agarraste. Más abajo hay otros canales y una búsqueda por tema (videos de menos de 4 min).</li>
   </ul>
-  <p style="margin-bottom:0">En <b>Discuter</b>, toca 🎤 para hablar en vez de escribir, o <b>📞 Mode appel</b> para una llamada solo de voz: primero oyes la respuesta y el texto queda borroso hasta que lo tocas.</p>
+  <p style="margin-bottom:0">En <b>Discuter</b>, si prefieres hablar, usa el 🎤 del teclado del iPhone (con el teclado en francés).</p>
 </div>
 
 <div class="card">
