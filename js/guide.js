@@ -34,7 +34,6 @@ export const GUIDE = `
     <li><b>Comment on dit ?</b>: una situación en español, contestas en francés. Aproximado está bien, Pote lo califica.</li>
     <li><b>Écoute</b>: escucha y escribe. Acentos y puntuación no cuentan. Usa <i>Lentement</i> todo lo que quieras.</li>
     <li><b>Grammaire de poche</b>: una idea en 60 segundos, luego una pregunta rápida.</li>
-    <li><b>Répète</b>: dilo en voz alta y el teléfono revisa lo que oyó. Murmurar es hacer trampa. 😉</li>
     <li><b>Les bases</b>: las ~170 palabras de todos los días que lees sin problema pero no encuentras al hablar (<i>dimanche, juillet, soixante-dix</i>). Las nuevas empiezan con opción múltiple y luego las escribes. Cinco niveles; el siguiente se abre cuando la mayoría del tuyo está sólido. También está solito desde la pantalla de inicio.</li>
   </ul>
   <p class="small"><b>🔇 Modo silencioso:</b> el botón de bocina arriba en casi todas las pantallas. Pote deja de hablar y los ejercicios de escucha se cambian por otros sin sonido. Tócalo otra vez para el sonido.</p>
@@ -91,10 +90,9 @@ export const GUIDE = `
   <h3>💪 Leçons → Entraînement</h3>
   <ul class="guide-list">
     <li><b>Verb gym</b>: 60 segundos, todas las formas verbales que puedas escribir. 20 verbos × 6 tiempos (ahora, pasado, “iba”, “voy a ir”, “iré”, “iría”). Practica las formas que más fallas, y cada fallo se vuelve tarjeta. Además, <b>todas las sesiones traen rondas de verbos de opción múltiple</b> con los tiempos mezclados (1 ronda en 2 min, 2 en 5 min, 3 en 10 min): ves una frase en español, completas la misma en francés y, si fallas, te dice por qué. Las que fallas vuelven primero.</li>
-    <li><b>À voix haute</b>: ves la frase en español y la <b>dices</b> en francés. Pote compara cómo suena, no cómo se escribe. Si te oyó mal, toca <i>Me oyó mal: lo dije bien</i>. Si el micrófono no funciona dentro de la app (pasa en iPhone), cambia solo al 🎤 del teclado; ponlo en francés (🌐).</li>
     <li><b>Petits mots</b>: <i>y, en, le, lui, dont, où</i>. Las palabritas que en español se dicen de otra forma o no se dicen, dentro de una frase y con la regla.</li>
     <li><b>Vrai français</b>: la misma frase como en el libro (<i>je ne sais pas</i>), normal (<i>j'sais pas</i>) y rápida (<i>chépa</i>). Oyes la rápida y eliges qué quiere decir.</li>
-    <li>Los tres también salen en tus sesiones. En modo silencioso, los de hablar y escuchar se cambian por otros.</li>
+    <li>Los dos también salen en tus sesiones. En modo silencioso, Vrai français se cambia por otro.</li>
     <li><b>Dialogues</b>: conversaciones que funcionan <b>sin conexión</b>. Intenta tu propia respuesta primero y luego elige la más natural de 3. Perfecto para un avión.</li>
     <li><b>Kit situation</b>: ¿se viene algo (una cena con franceses, un viaje)? Descríbelo y Pote te arma un kit: frases que vas a necesitar, preguntas que te van a hacer, tips y una simulación para ensayar. Se guarda para usarlo sin conexión.</li>
     <li><b>Écoute du jour</b>: un canal francés al día, abierto en sus YouTube Shorts (clips de un minuto o menos). Ve un clip sin subtítulos, luego con subtítulos, y anota lo que agarraste. Más abajo hay otros canales y una búsqueda por tema (videos de menos de 4 min).</li>

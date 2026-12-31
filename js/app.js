@@ -2,7 +2,7 @@ import { PHRASES, SLANG, SAY, LISTEN, GRAMMAR, READINGS, SCENARIOS, WRITE_PROMPT
 import * as st from './store.js';
 import { S, update, today, uid } from './store.js';
 import * as ai from './ai.js';
-import { speak, stopSpeaking, canListen, listen, stopListening, similarity, diffWords, norm, frVoices, sortedVoices, voiceKey, voiceLabel, voiceQuality } from './speech.js';
+import { speak, stopSpeaking, canListen, listen, similarity, diffWords, norm, frVoices, sortedVoices, voiceKey, voiceLabel, voiceQuality } from './speech.js';
 import { VAPID_PUBLIC } from './config.js';
 import { GUIDE } from './guide.js';
 import * as notif from './notif.js';
@@ -11,7 +11,6 @@ import * as gloss from './gloss.js';
 import { DIALOGUES } from './dialogues.js';
 import { SOURCES, shortSearch } from './ecoute.js';
 import { VERBS, TENSES, PRON, PRON_EN, conj, variants, choices, spanish, verbOfCard, sentence, howBuilt } from './verbs.js';
-import { judge } from './oral.js';
 import * as petits from './petits.js';
 import { REEL, pickSet as pickReel } from './reel.js';
 import { wordOfHour, localNow, FIRST as WH_FIRST, LAST as WH_LAST } from './wordhour.js';
@@ -46,7 +45,7 @@ function toast(msg) {
   document.body.appendChild(t); setTimeout(() => t.remove(), 2200);
 }
 function render(html, tab) {
-  stopSpeaking(); stopListening();
+  stopSpeaking();
   app.innerHTML = `<div class="fade-in">${html}</div>`;
   window.scrollTo(0, 0);
   setTab(tab);
@@ -250,9 +249,9 @@ function buildSession(mins, only) {
   if (only) return [makeItem(only, [], true)].filter(Boolean);
   const n = mins <= 2 ? 4 : mins <= 5 ? 8 : 14;
   // Reviews first: what's about to slip matters more than something new.
-  // Verbs always get their place (multiple choice, mixed tenses): 1 round in 2 min, 2 in 5 min, 3 in 10 min, plus a round
-  // said out loud. Little words and real-speed listening take turns in 5 min; 10 min has both.
-  const maxRev = mins <= 2 ? 2 : mins <= 5 ? 3 : 7;
+  // Verbs always get their place (multiple choice, mixed tenses): 1 round in 2 min, 2 in 5 min, 3 in 10 min.
+  // Little words and real-speed listening take turns in 5 min; 10 min has both.
+  const maxRev = n / 2;
   const maxNew = mins <= 2 ? 1 : mins <= 5 ? 2 : 3;
   const items = st.dueCards().filter(cardReady).slice(0, maxRev).map(c => ({ type: 'card', card: c, key: 'c' + c.id }));
   let nNew = 0;
@@ -261,9 +260,9 @@ function buildSession(mins, only) {
     const it = makeItem(t, items); if (!it) return;
     items.push(it); if (it.type === 'new') nNew++;
   };
-  const plan = mins <= 2 ? ['verb', ...shuffle(['oral', 'new', pick(['petits', 'reel', 'bases'])]), 'say']
-    : mins <= 5 ? ['verb', 'verb', 'oral', pick(['petits', 'reel']), pick(['new', 'new', 'bases']), pick(['bases', 'grammar']), 'new', 'say']
-    : ['verb', 'verb', 'verbtype', 'oral', 'petits', 'reel', 'new', 'say', 'bases', 'grammar', 'new', 'listen', 'speak', 'new'];
+  const plan = mins <= 2 ? ['verb', ...shuffle(['new', pick(['petits', 'reel', 'bases'])]), 'say']
+    : mins <= 5 ? ['verb', 'verb', pick(['petits', 'reel']), pick(['new', 'new', 'bases']), pick(['bases', 'grammar']), 'listen', 'new', 'say']
+    : ['verb', 'verb', 'verbtype', 'petits', 'reel', 'new', 'say', 'bases', 'grammar', 'new', 'listen', 'say', 'new', 'bases'];
   plan.forEach(add);
   for (let k = 0; items.length < n && k < 20; k++) add(pick(['listen', 'say', 'new']));
   const reviews = items.filter(i => i.type === 'card'), rest = shuffle(items.filter(i => i.type !== 'card'));
@@ -274,10 +273,9 @@ function makeItem(type, existing = [], alone = false) {
   const used = new Set(existing.map(i => i.key));
   const s = S();
   const fresh = (arr, keyf) => arr.filter(x => !used.has(keyf(x)));
-  // Quiet: nothing to listen to and nothing to say out loud.
-  if (quiet() && type === 'oral') type = 'verb';
+  // Quiet: nothing to listen to.
   if (quiet() && type === 'reel') type = existing.some(i => i.type === 'petits') ? 'bases' : 'petits';
-  if (quiet() && (type === 'listen' || type === 'speak')) return makeItem(existing.some(i => i.type === 'bases') ? 'say' : 'bases', existing);
+  if (quiet() && type === 'listen') return makeItem(existing.some(i => i.type === 'bases') ? 'say' : 'bases', existing);
   if (type === 'bases') {
     const avoid = new Set(existing.filter(i => i.type === 'bases').flatMap(i => i.items.map(x => x.id)));
     const its = bases.pickSet(4, avoid); return its.length ? { type, items: its, key: 'bs' + existing.length } : makeItem('say', existing);
@@ -292,16 +290,11 @@ function makeItem(type, existing = [], alone = false) {
   if (type === 'listen') { const it = pick(fresh(LISTEN, x => 'l' + x.id)); return it && { type, item: it, key: 'l' + it.id }; }
   if (type === 'petits') return { type, items: petits.pickSet(4, s.petitStats), key: 'pm' + existing.length };
   if (type === 'reel') return { type, items: pickReel(3, s.reelStats), key: 'rl' + existing.length };
-  if (type === 'verb' || type === 'verbtype' || type === 'oral') {
-    const typed = type === 'verbtype', used = existing.filter(i => i.type === 'verb' || i.type === 'oral').flatMap(i => i.items);
-    if (type === 'oral') return { type, items: pickVerbSet(alone ? 5 : 3, used), key: 'or' + existing.length };
+  if (type === 'verb' || type === 'verbtype') {
+    const typed = type === 'verbtype', used = existing.filter(i => i.type === 'verb').flatMap(i => i.items);
     return { type: 'verb', typed, items: pickVerbSet(typed ? 3 : alone ? 8 : 4, used), key: 'vb' + existing.length };
   }
   if (type === 'grammar') { const it = pick(fresh(GRAMMAR, x => 'g' + x.id)); return it && { type, item: it, q: pick(it.quiz), key: 'g' + it.id }; }
-  if (type === 'speak') {
-    if (!canListen) return makeItem('listen', existing);
-    const it = pick(fresh(LISTEN.filter(x => x.lvl <= 2), x => 'k' + x.id)); return it && { type, item: it, key: 'k' + it.id };
-  }
   if (type === 'card') {
     // From a notification with nothing due yet: practise the card coming up soonest.
     const c = st.dueCards().find(c => cardReady(c) && !used.has('c' + c.id)) || (existing.length ? null : Object.values(s.cards).sort((a, b) => a.due - b.due)[0]);
@@ -313,8 +306,8 @@ function makeItem(type, existing = [], alone = false) {
 
 const KIND = {
   card: ['Tu te souviens ?', 'ciel'], prod: ['À toi de le dire', 'peche'], new: ['Nouveau', 'beurre'], say: ['Comment on dit ?', 'lavande'], listen: ['Écoute', 'sage'],
-  fix: ['Leçon perso', 'rose'], verb: ['Verb gym', 'beurre'], grammar: ['Grammaire de poche', 'ciel'], speak: ['Répète', 'sage'], bases: ['Les bases', 'sage'],
-  oral: ['À voix haute', 'peche'], petits: ['Petits mots', 'ciel'], reel: ['Vrai français', 'sage'],
+  fix: ['Leçon perso', 'rose'], verb: ['Verb gym', 'beurre'], grammar: ['Grammaire de poche', 'ciel'], bases: ['Les bases', 'sage'],
+  petits: ['Petits mots', 'ciel'], reel: ['Vrai français', 'sage'],
 };
 
 function viewSession(mins, only) {
@@ -570,92 +563,6 @@ const DRILLS = {
     $$('.opt', el).forEach(b => b.onclick = () => pickOpt(b));
     $('[data-idk]', el).onclick = () => pickOpt(null);
     $('#nb button', el).onclick = () => next(ok);
-  },
-  speak(it, el, next) {
-    const x = it.item;
-    el.innerHTML = `
-      <p class="small muted" style="margin:0 0 8px">Écoute, puis répète à voix haute.</p>
-      <div class="row"><div class="big-fr" style="flex:1;font-size:26px">${esc(x.fr)}</div>${speakBtn(x.fr)}</div>
-      <div class="small muted">${esc(x.en)}</div>
-      <div style="text-align:center;margin:26px 0 8px"><button class="btn rose" id="rec" style="padding:18px 26px">${I.mic.replace('<svg', '<svg width="20" height="20"')} Parler</button></div>
-      <div id="fb"></div>
-      <div class="next-bar grid2"><button class="btn soft" id="skip">Passer</button><button class="btn" id="go" disabled>Suivant</button></div>`;
-    let ok = false;
-    $('#rec', el).onclick = async () => {
-      const b = $('#rec', el); b.disabled = true; b.innerHTML = '<span class="spinner"></span> J\'écoute…';
-      try {
-        const alts = await listen();
-        const best = alts.map(a => ({ a, s: similarity(x.fr, a) })).sort((p, q) => q.s - p.s)[0];
-        ok = best.s >= 0.75;
-        const words = diffWords(x.fr, best.a).map(w => `<span class="word ${w.ok ? 'ok' : 'miss'}">${esc(w.w)}</span>`).join(' ');
-        $('#fb', el).innerHTML = `<div class="feedback ${best.s >= .9 ? 'good' : best.s >= .6 ? 'mid' : 'bad'}"><b>${Math.round(best.s * 100)}%</b> <span class="small">compris : « ${esc(best.a)} »</span><div class="natural">${words}</div><div class="small muted">Les mots soulignés n'ont pas été reconnus. Réessaie en articulant.</div></div>`;
-      } catch (e) { $('#fb', el).innerHTML = `<div class="feedback mid small">Micro indisponible (${esc(e.message)}). Sur iPhone : Réglages → Safari → Micro, ou passe.</div>`; }
-      b.disabled = false; b.innerHTML = `${I.mic.replace('<svg', '<svg width="20" height="20"')} Encore`;
-      $('#go', el).disabled = false;
-    };
-    $('#go', el).onclick = () => next(ok);
-    $('#skip', el).onclick = () => next(false);
-  },
-  // Say it: the Spanish sentence, then the French out loud. The phone turns speech into text and the sound is compared
-  // (oral.js). If the microphone doesn't work inside the app, the keyboard's own microphone does the same job.
-  oral(it, el, next) {
-    let k = 0, right = 0;
-    const micOk = () => canListen && !S().flags?.micOff;
-    const setMic = off => update(s => { s.flags = { ...(s.flags || {}), micOff: off ? Date.now() : 0 }; });
-    const micIcon = I.mic.replace('<svg', '<svg width="20" height="20"');
-    const step = (note = '') => {
-      const x = it.items[k]; let verdict = null, busyMic = false, quietTries = 0;
-      const mic = micOk();
-      el.innerHTML = `${verbCue(x)}
-        ${mic ? `<div style="text-align:center;margin:20px 0 4px"><button class="btn rose" id="rec" style="padding:16px 26px">${micIcon} Dilo en francés</button><div class="small muted" id="mst" style="margin-top:8px" data-nogloss>Toca y di la frase completa.</div></div>`
-          : `<textarea id="ans" rows="2" placeholder="Di la frase en francés…" autocapitalize="off" autocomplete="off" spellcheck="false" style="margin-top:14px"></textarea>
-            <p class="small muted" style="margin:6px 0 0" data-nogloss>Toca el 🎤 del teclado del iPhone y habla. El teclado tiene que estar en francés (🌐).</p>`}
-        <div id="fb" data-nogloss>${note ? `<div class="feedback mid small">${esc(note)}</div>` : ''}</div>
-        <div class="row between" style="margin-top:8px"><span class="small muted">${k + 1}/${it.items.length}</span>${canListen ? `<button class="linkish small" id="swap" data-nogloss>${mic ? '⌨️ Usar el teclado' : '🎤 Probar el micrófono'}</button>` : ''}</div>
-        <div class="next-bar stack-col"><button class="btn block ${mic ? 'hidden' : ''}" id="ok">Vérifier</button>${IDK}</div>`;
-      const alive = () => document.body.contains(el) && el.contains(fb);
-      const fb = $('#fb', el);
-      const settle = (ok, heard, why = '') => {
-        verdict = ok;
-        ['#rec', '#ans', '#swap', '[data-idk]'].forEach(q => { const n = $(q, el); if (n) n.disabled = true; });
-        $('#rec', el)?.parentElement.remove(); $('#swap', el)?.classList.add('hidden'); $('[data-idk]', el).classList.add('hidden');
-        fb.innerHTML = `<div class="feedback ${ok ? 'good' : 'bad'}"><div class="row"><div style="flex:1">${ok ? '✓ ' : ''}${verbAnswer(x)}</div>${speakBtn(verbSentence(x).fr, 'tiny-btn')}</div>
-          ${heard ? `<div class="small muted">Te oí: « ${esc(heard)} »</div>` : ''}${why ? `<div class="small">${esc(why)}</div>` : ''}
-          ${!ok && heard ? '<button class="linkish small" id="fair" style="margin-top:6px">🙋 Me oyó mal: lo dije bien</button>' : ''}</div>`;
-        const f = $('#fair', el); if (f) f.onclick = () => { stopSpeaking(); settle(true, ''); };
-        speak(verbSentence(x).fr);
-        const b = $('#ok', el); b.classList.remove('hidden'); b.textContent = 'Suivant';
-      };
-      const hear = alts => {
-        const r = judge(x, verbSentence(x).tail, alts);
-        if (r.unclear) { fb.innerHTML = `<div class="feedback mid small">No te entendí bien${r.heard ? `: « ${esc(r.heard)} »` : ''}. Otra vez, sin prisa. <button class="linkish small" id="fair">🙋 Lo dije bien</button></div>`; $('#fair', el).onclick = () => settle(true, ''); return; }
-        settle(r.ok, r.heard, r.why);
-      };
-      const rec = $('#rec', el);
-      if (rec) rec.onclick = async () => {
-        if (busyMic) return; busyMic = true; fb.innerHTML = '';
-        rec.innerHTML = '<span class="spinner"></span> Te escucho…';
-        try { const alts = await listen(); if (!alive() || verdict != null) return; hear(alts); }
-        catch (e) {
-          if (!alive() || verdict != null) return;
-          const soft = e.message === 'no-speech' || e.message === 'aborted';
-          if (!soft && e.message !== 'network') { setMic(true); return step('El micrófono no funciona dentro de la app. Usa el del teclado: hace lo mismo.'); }
-          fb.innerHTML = `<div class="feedback mid small">${soft ? 'No oí nada. Toca y habla enseguida.' : 'El reconocimiento de voz necesita internet.'}${++quietTries >= 2 || !soft ? ' Si no funciona, prueba « Usar el teclado ».' : ''}</div>`;
-        }
-        busyMic = false; if (verdict == null) rec.innerHTML = `${micIcon} Dilo en francés`;
-      };
-      const sw = $('#swap', el); if (sw) sw.onclick = () => { stopListening(); setMic(mic); step(); };
-      $('[data-idk]', el).onclick = () => { stopListening(); settle(false, '', howBuilt(x.v, x.t)); };
-      const go = () => {
-        if (verdict == null) { const a = $('#ans', el)?.value.trim(); return a ? hear([a]) : $('#ans', el)?.focus(); }
-        stopSpeaking(); if (verdict) right++;
-        logVerb(x, verdict, false); // no card on a miss: the phone may simply have misheard
-        k++; k < it.items.length ? step() : next(right >= Math.ceil(it.items.length * 0.66), { mode: mic ? 'voice' : 'keyboard' });
-      };
-      $('#ok', el).onclick = go;
-      const a = $('#ans', el); if (a) a.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
-    };
-    step();
   },
   petits(it, el, next) {
     choiceRound(it, el, next, 'petitStats', x => ({
@@ -1181,7 +1088,6 @@ function viewLessons(anchor) {
       <div class="tile" style="background:var(--lavande)" data-go="#/lessons#offline"><span class="ico">🗺️</span><div><h3>Dialogues</h3><p>Sans internet</p></div></div>
     </div>
     <div class="card" style="padding:4px 14px;margin-top:14px">
-      ${row('#/drill/oral', '🎤', 'var(--peche)', 'À voix haute', 'Di las frases, Pote te escucha')}
       ${row('#/petits', '🧷', 'var(--bleu-soft)', 'Petits mots', 'y, en, le, lui, dont…')}
       ${row('#/reel', '🏃', 'var(--sauge)', 'Vrai français', "je ne sais pas → chépa")}
     </div>
