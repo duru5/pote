@@ -1,6 +1,7 @@
-// Verb gym: the 20 verbs that carry most conversations, in the 4 tenses you need to talk:
+// Verb gym: the 20 verbs that carry most conversations, in the 6 tenses you need to talk:
 // présent (now), passé composé (what happened), futur proche (aller + verb: what's going to happen),
-// futur simple (what will happen: later, a promise, a maybe). fut = its stem, the endings are the same for every verb.
+// futur simple (what will happen: later, a promise, a maybe), imparfait (how things were, habits), conditionnel (would). fut = its stem, the endings are the same for every verb
+// (conditionnel uses it too).
 // pres = [je, tu, il/elle/on, nous, vous, ils/elles]; aux = auxiliary in the passé composé; pp = past participle.
 export const PRON = ['je', 'tu', 'il', 'nous', 'vous', 'ils'];
 export const PRON_EN = ['yo', 'tú (informal)', 'él / ella', 'nosotros', 'ustedes, o usted (formal)', 'ellos / ellas'];
@@ -33,9 +34,13 @@ export const TENSES = {
   pc: { fr: 'passé composé', en: 'lo que pasó (pasado)' },
   fp: { fr: 'futur proche', en: "lo que va a pasar (voy a…)" },
   fs: { fr: 'futur simple', en: "lo que pasará (iré, haré…)" },
+  imp: { fr: 'imparfait', en: 'cómo era, qué hacías (iba, hacía…)' },
+  cd: { fr: 'conditionnel', en: 'lo que harías (iría, haría…)' },
 };
 const AVOIR = ['ai', 'as', 'a', 'avons', 'avez', 'ont'], ETRE = ['suis', 'es', 'est', 'sommes', 'êtes', 'sont'], ALLER = ['vais', 'vas', 'va', 'allons', 'allez', 'vont'];
 const FUT = ['ai', 'as', 'a', 'ons', 'ez', 'ont'];
+const IMP = ['ais', 'ais', 'ait', 'ions', 'iez', 'aient']; // imparfait and conditionnel share these endings
+export const impStem = v => v.inf === 'être' ? 'ét' : v.pres[3].replace(/ons$/, ''); // nous prenons → pren-
 const elide = (p, w) => (p === 'je' && /^[aeéèêiouh]/i.test(w) ? "j'" : p + ' ') + w;
 
 // The answer for verb v, person i (0–5), tense t. Returns the full form with the pronoun.
@@ -44,6 +49,8 @@ export function conj(v, i, t) {
   if (t === 'pres') return elide(p, v.pres[i]);
   if (t === 'fp') return elide(p, ALLER[i]) + ' ' + v.inf;
   if (t === 'fs') return elide(p, v.fut + FUT[i]);
+  if (t === 'imp') return elide(p, impStem(v) + IMP[i]);
+  if (t === 'cd') return elide(p, v.fut + IMP[i]);
   const aux = v.aux === 'être' ? ETRE : AVOIR;
   let pp = v.pp;
   if (v.aux === 'être' && i >= 3) pp += 's'; // nous sommes allés (feminine -e/-es accepted too)
@@ -88,9 +95,29 @@ const ES = {
 const ES_WHO = ['yo', 'tú', 'él / ella', 'nosotros', 'ustedes', 'ellos / ellas'];
 const A_WHO = ['a mí', 'a ti', 'a él / ella', 'a nosotros', 'a ustedes', 'a ellos / ellas']; // gustar: "a mí me gusta"
 const ESTAR = ['estoy estás está estamos están', 'estuve estuviste estuvo estuvimos estuvieron', 'estar', 'estar'];
+// imparfait: era, iba, veía are irregular; the rest is -aba or -ía. conditionnel: future stem + -ía, except quisiera and debería.
+const IA = ['ía', 'ías', 'ía', 'íamos', 'ían'], ABA = ['aba', 'abas', 'aba', 'ábamos', 'aban'];
+const REFL = ['me', 'te', 'se', 'nos', 'se'], LE = ['me', 'te', 'le', 'nos', 'les'];
+function esImp(v, k, inf) {
+  if (inf === 'ser') return ['era', 'eras', 'era', 'éramos', 'eran'][k];
+  if (inf === 'ir') return ['iba', 'ibas', 'iba', 'íbamos', 'iban'][k];
+  if (v.inf === 'partir') return `${REFL[k]} ${esImp({}, k, 'ir')}`;
+  if (v.inf === 'aimer') return `${LE[k]} gustaba`;
+  if (v.inf === 'devoir') return `ten${IA[k]} que`;
+  if (inf === 'ver') return 've' + IA[k];
+  return inf.slice(0, -2) + (inf.endsWith('ar') ? ABA : IA)[k];
+}
+function esCond(v, k, fut) {
+  if (v.inf === 'vouloir') return ['quisiera', 'quisieras', 'quisiera', 'quisiéramos', 'quisieran'][k];
+  if (v.inf === 'devoir') return 'deber' + IA[k];
+  if (v.inf === 'aimer') return `${LE[k]} gustaría`;
+  return (v.inf === 'partir' ? REFL[k] + ' ' : '') + fut + IA[k];
+}
 const VA = ES.aller[0].split(' ');
 // k: 0 yo, 1 tú, 2 él/usted, 3 nosotros, 4 ellos/ustedes
 function esForm(v, k, t, [pres, past, inf, fut] = ES[v.inf]) {
+  if (t === 'imp') return esImp(v, k, inf);
+  if (t === 'cd') return esCond(v, k, fut);
   if (t === 'fs') {
     const f = fut + ['é', 'ás', 'á', 'emos', 'án'][k];
     return v.inf === 'aimer' ? `${['me', 'te', 'le', 'nos', 'les'][k]} gustará` : v.inf === 'partir' ? `${['me', 'te', 'se', 'nos', 'se'][k]} ${f}` : v.inf === 'devoir' ? f + ' que' : f;
@@ -106,6 +133,13 @@ export function spanish(v, i, t) {
   const same = (t === 'pres' || t === 'pc') && pres.split(' ')[k] === past.split(' ')[k] ? (t === 'pc' ? ', ayer' : ', ahora') : '';
   return `${(v.inf === 'aimer' ? A_WHO : ES_WHO)[i]} ${form}${same}${i === 4 ? ' (o usted, formal)' : ''}`;
 }
+// How the tense is built, for this verb (Spanish), shown after a miss.
+export function howBuilt(v, t) {
+  if (t === 'imp') return v.inf === 'être' ? 'Imparfait de être: raíz « ét- » + ais, ais, ait, ions, iez, aient.' : `Imparfait: nous ${v.pres[3]} → « ${impStem(v)}- » + ais, ais, ait, ions, iez, aient.`;
+  if (t === 'cd') return `Condicional: la raíz del futuro « ${v.fut}- » + ais, ais, ait, ions, iez, aient.`;
+  if (t === 'fs') return `Futur simple: « ${v.fut}- » + ai, as, a, ons, ez, ont.`;
+  return '';
+}
 // Card ids look like vb:pouvoir|fp|4.
 export function verbOfCard(id) {
   const [inf, t, i] = String(id).replace(/^vb:/, '').split('|'), v = VERBS.find(x => x.inf === inf);
@@ -117,16 +151,22 @@ const WHO = ['je', 'tu', 'il / elle / on', 'nous', 'vous', 'ils / elles'];
 export function choices(v, i, t, rnd = Math.random) {
   const mix = a => a.map(x => [rnd(), x]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
   const p = PRON[i], right = conj(v, i, t), pp = conj(v, i, 'pc').split(' ').pop();
-  const tense = mix(Object.keys(TENSES).filter(k => k !== t)).map(k => ({ fr: conj(v, i, k), why: `Eso es ${TENSES[k].fr}: ${spanish(v, i, k)}.` }));
+  const tense = mix(Object.keys(TENSES).filter(k => k !== t)).map(k => ({ k, fr: conj(v, i, k), why: `Eso es ${TENSES[k].fr}: ${spanish(v, i, k)}.` }));
   const person = mix([0, 1, 2, 3, 4, 5].filter(j => j !== i)).map(j => {
-    const w = t === 'pres' ? v.pres[j] : t === 'fp' ? ALLER[j] : t === 'fs' ? v.fut + FUT[j] : (v.aux === 'être' ? ETRE : AVOIR)[j];
-    return { fr: elide(p, w) + (t === 'pres' || t === 'fs' ? '' : ' ' + (t === 'fp' ? v.inf : pp)), why: `« ${w} » va con « ${WHO[j]} », no con « ${WHO[i]} ».` };
+    const w = t === 'pres' ? v.pres[j] : t === 'fp' ? ALLER[j] : t === 'fs' ? v.fut + FUT[j] : t === 'imp' ? impStem(v) + IMP[j] : t === 'cd' ? v.fut + IMP[j] : (v.aux === 'être' ? ETRE : AVOIR)[j];
+    return { fr: elide(p, w) + (t === 'fp' ? ' ' + v.inf : t === 'pc' ? ' ' + pp : ''), why: `« ${w} » va con « ${WHO[j]} », no con « ${WHO[i]} ».` };
   });
   // Not for sortir: "j'ai sorti le chien" is fine French.
   const aux = t === 'pc' && v.aux === 'être' && v.inf !== 'sortir' ? [{ fr: elide(p, AVOIR[i]) + ' ' + pp, why: `En passé composé, « ${v.inf} » va con être, no con avoir.` }] : [];
   // The classic slip with irregular futures: building it on the infinitive (« je venirai »).
   const reg = v.inf.replace(/e$/, '');
   if (t === 'fs' && reg !== v.fut) aux.push({ fr: elide(p, reg + FUT[i]), why: `El futuro de « ${v.inf} » es irregular: se arma con « ${v.fut}- ».` });
+  if (t === 'cd' && reg !== v.fut) aux.push({ fr: elide(p, reg + IMP[i]), why: `El condicional usa la raíz del futuro, irregular en « ${v.inf} »: « ${v.fut}- ».` });
+  // Building the imparfait on the "ils" form instead of "nous" (« je viennais »).
+  const ils = /ent$/.test(v.pres[5]) ? v.pres[5].replace(/ent$/, '') : '';
+  if (t === 'imp' && ils && ils !== impStem(v)) aux.push({ fr: elide(p, ils + IMP[i]), why: `El imparfait se arma con la forma de nous: « nous ${v.pres[3]} » → « ${impStem(v)}- ».` });
+  // The two that sound almost the same go head to head: je serai / je serais.
+  const twin = { fs: 'cd', cd: 'fs' }[t]; if (twin) tense.sort((a, b) => (b.k === twin) - (a.k === twin));
   const seen = new Set(variants(v, i, t)), out = [];
   for (const c of [tense[0], ...aux, ...person, ...tense.slice(1)]) if (out.length < 3 && !seen.has(c.fr)) { seen.add(c.fr); out.push(c); }
   return mix([{ fr: right, ok: true }, ...out]);
@@ -135,26 +175,26 @@ export function choices(v, i, t, rnd = Math.random) {
 // How each verb is used in a real sentence, per tense: [what follows in French, the same in Spanish]. The endings never
 // change with the person, so one line works for je, tu, ils… Spanish for être here is estar.
 const USE = {
-  'être': { pres: [['à la maison', 'en casa'], ['en vacances', 'de vacaciones']], pc: [["à Paris l'an dernier", 'en París el año pasado'], ['à Lyon deux fois', 'en Lyon dos veces']], fp: [['à la maison ce soir', 'en casa esta noche'], ['en vacances demain', 'de vacaciones mañana']], fs: [['à la maison demain soir', 'en casa mañana en la noche'], ["à Paris l'an prochain", 'en París el año que viene']] },
-  'avoir': { pres: [['faim', 'hambre'], ['le temps', 'tiempo']], pc: [['de la chance hier', 'suerte ayer'], ['un problème ce matin', 'un problema esta mañana']], fp: [['froid ce soir', 'frío esta noche'], ['le temps demain', 'tiempo mañana']], fs: [['le temps demain', 'tiempo mañana'], ['un chien un jour', 'un perro algún día']] },
-  'aller': { pres: [['au travail à vélo', 'al trabajo en bici'], ['au marché le dimanche', 'al mercado los domingos']], pc: [['au ciné hier', 'al cine ayer'], ['à Lyon ce week-end', 'a Lyon este fin de semana']], fp: [['à la plage demain', 'a la playa mañana'], ['au resto ce soir', 'a un restaurante esta noche']], fs: [['à Marseille un jour', 'a Marsella algún día'], ["au Japon l'an prochain", 'a Japón el año que viene']] },
-  'faire': { pres: [['les courses le samedi', 'las compras los sábados'], ['du sport le matin', 'ejercicio en la mañana']], pc: [['du sport hier', 'ejercicio ayer'], ['un gâteau hier', 'un pastel ayer']], fp: [['les courses demain', 'las compras mañana'], ['un gâteau ce soir', 'un pastel esta noche']], fs: [['le ménage demain', 'la limpieza mañana'], ['une fête cet été', 'una fiesta este verano']] },
-  'pouvoir': { pres: [['venir ce soir', 'venir esta noche'], ['payer par carte', 'pagar con tarjeta']], pc: [['dormir un peu', 'dormir un poco'], ['venir hier', 'venir ayer']], fp: [['venir demain', 'venir mañana'], ['dormir ce week-end', 'dormir este fin de semana']], fs: [["dormir dans l'avion", 'dormir en el avión'], ['venir la prochaine fois', 'venir la próxima vez']] },
-  'vouloir': { pres: [['un café', 'un café'], ['rentrer à la maison', 'volver a casa']], pc: [['essayer', 'probar'], ['payer hier soir', 'pagar anoche']], fp: [['manger après', 'comer después'], ['un dessert', 'un postre']], fs: [['rentrer plus tard', 'volver más tarde'], ['un dessert', 'un postre']] },
-  'dire': { pres: [['la vérité', 'la verdad'], ['toujours oui', 'siempre que sí']], pc: [["n'importe quoi", 'puras tonterías'], ['la vérité hier soir', 'la verdad anoche']], fp: [['oui', 'que sí'], ['la vérité demain', 'la verdad mañana']], fs: [['la vérité un jour', 'la verdad algún día'], ["oui, c'est sûr", 'que sí, seguro']] },
-  'venir': { pres: [['ici le vendredi', 'aquí los viernes'], ['en métro', 'en metro']], pc: [['à la fête samedi', 'a la fiesta el sábado'], ['en métro hier', 'en metro ayer']], fp: [['à la fête demain', 'a la fiesta mañana'], ['en train', 'en tren']], fs: [['la semaine prochaine', 'la semana que viene'], ['à Paris cet été', 'a París este verano']] },
-  'prendre': { pres: [['le métro tous les jours', 'el metro todos los días'], ['un café le matin', 'un café en la mañana']], pc: [['un taxi hier soir', 'un taxi anoche'], ['le métro hier', 'el metro ayer']], fp: [['un taxi ce soir', 'un taxi esta noche'], ['un café après', 'un café después']], fs: [['le train de 8h', 'el tren de las 8'], ['un taxi si besoin', 'un taxi si hace falta']] },
-  'savoir': { pres: [["où c'est", 'dónde es'], ['la réponse', 'la respuesta']], pc: [['quoi dire', 'qué decir'], ['la vérité hier', 'la verdad ayer']], fp: [['la vérité demain', 'la verdad mañana'], ['quoi faire', 'qué hacer']], fs: [['la réponse demain', 'la respuesta mañana'], ['quoi faire', 'qué hacer']] },
-  'voir': { pres: [["la tour Eiffel d'ici", 'la torre Eiffel desde aquí'], ['le problème', 'el problema']], pc: [['ce film hier', 'esa película ayer'], ['Paul ce matin', 'a Paul esta mañana']], fp: [['Paul demain', 'a Paul mañana'], ['un film ce soir', 'una película esta noche']], fs: [['Paul la semaine prochaine', 'a Paul la semana que viene'], ['la mer cet été', 'el mar este verano']] },
-  'devoir': { pres: [['travailler demain', 'trabajar mañana'], ['payer le loyer', 'pagar la renta']], pc: [['attendre une heure', 'esperar una hora'], ['travailler hier', 'trabajar ayer']], fp: [['attendre un peu', 'esperar un poco'], ['travailler ce week-end', 'trabajar este fin de semana']], fs: [['attendre un peu', 'esperar un poco'], ['travailler cet été', 'trabajar este verano']] },
-  'mettre': { pres: [['la table', 'la mesa'], ['trop de sucre', 'demasiada azúcar']], pc: [['de la musique hier soir', 'música anoche'], ['trop de sel', 'demasiada sal']], fp: [['un film ce soir', 'una película esta noche'], ['la table', 'la mesa']], fs: [['la table plus tard', 'la mesa más tarde'], ['de la musique à la fête', 'música en la fiesta']] },
-  'parler': { pres: [['un peu français', 'un poco de francés'], ['trop vite', 'demasiado rápido']], pc: [['avec Paul hier', 'con Paul ayer'], ['de politique hier soir', 'de política anoche']], fp: [['avec Paul demain', 'con Paul mañana'], ['français à Paris', 'francés en París']], fs: [['français un jour', 'francés algún día'], ['avec Paul lundi', 'con Paul el lunes']] },
-  'aimer': { pres: [['cette chanson', 'esta canción'], ['le café', 'el café']], pc: [['ce film', 'esta película'], ["le concert d'hier", 'el concierto de ayer']], fp: [['ce resto', 'este restaurante'], ['la surprise', 'la sorpresa']], fs: [['ce film', 'esta película'], ['la surprise', 'la sorpresa']] },
-  'sortir': { pres: [['tous les samedis', 'todos los sábados'], ['du travail à 18h', 'del trabajo a las 6']], pc: [['hier soir', 'anoche'], ['avec des amis samedi dernier', 'con amigos el sábado pasado']], fp: [['ce soir', 'esta noche'], ['avec des amis demain', 'con amigos mañana']], fs: [['avec des amis samedi', 'con amigos el sábado'], ['plus tard', 'más tarde']] },
-  'partir': { pres: [['demain matin', 'mañana en la mañana'], ['en vacances lundi', 'de vacaciones el lunes']], pc: [['tôt hier', 'temprano ayer'], ['en vacances lundi dernier', 'de vacaciones el lunes pasado']], fp: [['dans dix minutes', 'en diez minutos'], ['en vacances cet été', 'de vacaciones este verano']], fs: [['en vacances en août', 'de vacaciones en agosto'], ['après le film', 'después de la película']] },
-  'comprendre': { pres: [['la question', 'la pregunta'], ["l'espagnol", 'el español']], pc: [['le problème hier', 'el problema ayer'], ['la blague', 'el chiste']], fp: [['plus tard', 'más tarde'], ['le film sans sous-titres', 'la película sin subtítulos']], fs: [['un jour', 'algún día'], ['tout dans un an', 'todo en un año']] },
-  'attendre': { pres: [['le bus', 'el autobús'], ['Paul devant le café', 'a Paul afuera del café']], pc: [['une heure hier', 'una hora ayer'], ['Paul hier soir', 'a Paul anoche']], fp: [['le prochain bus', 'el próximo autobús'], ['ici', 'aquí']], fs: [['Paul à la gare', 'a Paul en la estación'], ['devant le ciné', 'afuera del cine']] },
-  'boire': { pres: [['un café le matin', 'un café en la mañana'], ['trop de café', 'demasiado café']], pc: [['un verre hier soir', 'un trago anoche'], ["beaucoup d'eau hier", 'mucha agua ayer']], fp: [['un verre ce soir', 'un trago esta noche'], ["de l'eau", 'agua']], fs: [['un café plus tard', 'un café más tarde'], ['un verre après le travail', 'un trago después del trabajo']] },
+  'être': { pres: [['à la maison', 'en casa'], ['en vacances', 'de vacaciones']], pc: [["à Paris l'an dernier", 'en París el año pasado'], ['à Lyon deux fois', 'en Lyon dos veces']], fp: [['à la maison ce soir', 'en casa esta noche'], ['en vacances demain', 'de vacaciones mañana']], fs: [['à la maison demain soir', 'en casa mañana en la noche'], ["à Paris l'an prochain", 'en París el año que viene']], imp: [['à la maison hier soir', 'en casa anoche'], ['en vacances à ce moment-là', 'de vacaciones en ese momento']], cd: [['mieux au soleil', 'mejor al sol'], ["en vacances, dans l'idéal", 'de vacaciones, idealmente']] },
+  'avoir': { pres: [['faim', 'hambre'], ['le temps', 'tiempo']], pc: [['de la chance hier', 'suerte ayer'], ['un problème ce matin', 'un problema esta mañana']], fp: [['froid ce soir', 'frío esta noche'], ['le temps demain', 'tiempo mañana']], fs: [['le temps demain', 'tiempo mañana'], ['un chien un jour', 'un perro algún día']], imp: [['faim ce matin', 'hambre esta mañana'], ["un chien à l'époque", 'un perro en esa época']], cd: [['plus de temps sans le travail', 'más tiempo sin el trabajo'], ['froid sans manteau', 'frío sin abrigo']] },
+  'aller': { pres: [['au travail à vélo', 'al trabajo en bici'], ['au marché le dimanche', 'al mercado los domingos']], pc: [['au ciné hier', 'al cine ayer'], ['à Lyon ce week-end', 'a Lyon este fin de semana']], fp: [['à la plage demain', 'a la playa mañana'], ['au resto ce soir', 'a un restaurante esta noche']], fs: [['à Marseille un jour', 'a Marsella algún día'], ["au Japon l'an prochain", 'a Japón el año que viene']], imp: [['à la plage tous les étés', 'a la playa todos los veranos'], ['au marché le dimanche, avant', 'al mercado los domingos, antes']], cd: [['bien au ciné ce soir', 'con gusto al cine esta noche'], ["au Japon avec plus d'argent", 'a Japón con más dinero']] },
+  'faire': { pres: [['les courses le samedi', 'las compras los sábados'], ['du sport le matin', 'ejercicio en la mañana']], pc: [['du sport hier', 'ejercicio ayer'], ['un gâteau hier', 'un pastel ayer']], fp: [['les courses demain', 'las compras mañana'], ['un gâteau ce soir', 'un pastel esta noche']], fs: [['le ménage demain', 'la limpieza mañana'], ['une fête cet été', 'una fiesta este verano']], imp: [['du sport avant', 'ejercicio antes'], ['la cuisine tous les soirs', 'de comer todas las noches']], cd: [['du sport avec plus de temps', 'ejercicio con más tiempo'], ['une fête à la maison, si possible', 'una fiesta en casa, si se puede']] },
+  'pouvoir': { pres: [['venir ce soir', 'venir esta noche'], ['payer par carte', 'pagar con tarjeta']], pc: [['dormir un peu', 'dormir un poco'], ['venir hier', 'venir ayer']], fp: [['venir demain', 'venir mañana'], ['dormir ce week-end', 'dormir este fin de semana']], fs: [["dormir dans l'avion", 'dormir en el avión'], ['venir la prochaine fois', 'venir la próxima vez']], imp: [["dormir toute la journée à l'époque", 'dormir todo el día en esa época'], ["manger n'importe quoi avant", 'comer cualquier cosa antes']], cd: [['venir demain, si besoin', 'venir mañana, si hace falta'], ['faire mieux', 'hacerlo mejor']] },
+  'vouloir': { pres: [['un café', 'un café'], ['rentrer à la maison', 'volver a casa']], pc: [['essayer', 'probar'], ['payer hier soir', 'pagar anoche']], fp: [['manger après', 'comer después'], ['un dessert', 'un postre']], fs: [['rentrer plus tard', 'volver más tarde'], ['un dessert', 'un postre']], imp: [["un chien à l'époque", 'un perro en esa época'], ['rentrer tôt hier', 'volver temprano ayer']], cd: [["un café, s'il vous plaît", 'un café, por favor'], ['voir la mer', 'ver el mar']] },
+  'dire': { pres: [['la vérité', 'la verdad'], ['toujours oui', 'siempre que sí']], pc: [["n'importe quoi", 'puras tonterías'], ['la vérité hier soir', 'la verdad anoche']], fp: [['oui', 'que sí'], ['la vérité demain', 'la verdad mañana']], fs: [['la vérité un jour', 'la verdad algún día'], ["oui, c'est sûr", 'que sí, seguro']], imp: [['toujours la même chose', 'siempre lo mismo'], ['souvent des bêtises', 'muchas veces tonterías']], cd: [['la même chose', 'lo mismo'], ['oui sans hésiter', 'que sí sin dudarlo']] },
+  'venir': { pres: [['ici le vendredi', 'aquí los viernes'], ['en métro', 'en metro']], pc: [['à la fête samedi', 'a la fiesta el sábado'], ['en métro hier', 'en metro ayer']], fp: [['à la fête demain', 'a la fiesta mañana'], ['en train', 'en tren']], fs: [['la semaine prochaine', 'la semana que viene'], ['à Paris cet été', 'a París este verano']], imp: [['ici tous les étés', 'aquí todos los veranos'], ['en bus avant', 'en autobús antes']], cd: [['avec plaisir', 'con gusto'], ['plus souvent en voiture', 'más seguido en coche']] },
+  'prendre': { pres: [['le métro tous les jours', 'el metro todos los días'], ['un café le matin', 'un café en la mañana']], pc: [['un taxi hier soir', 'un taxi anoche'], ['le métro hier', 'el metro ayer']], fp: [['un taxi ce soir', 'un taxi esta noche'], ['un café après', 'un café después']], fs: [['le train de 8h', 'el tren de las 8'], ['un taxi si besoin', 'un taxi si hace falta']], imp: [['le bus avant', 'el autobús antes'], ['un café tous les matins à Paris', 'un café todas las mañanas en París']], cd: [['bien un café', 'con gusto un café'], ["le train, c'est moins cher", 'el tren, es más barato']] },
+  'savoir': { pres: [["où c'est", 'dónde es'], ['la réponse', 'la respuesta']], pc: [['quoi dire', 'qué decir'], ['la vérité hier', 'la verdad ayer']], fp: [['la vérité demain', 'la verdad mañana'], ['quoi faire', 'qué hacer']], fs: [['la réponse demain', 'la respuesta mañana'], ['quoi faire', 'qué hacer']], imp: [['la réponse hier', 'la respuesta ayer'], ['nager à cinq ans', 'nadar a los cinco años']], cd: [['quoi faire dans ce cas', 'qué hacer en ese caso'], ["la réponse avec un peu d'aide", 'la respuesta con un poco de ayuda']] },
+  'voir': { pres: [["la tour Eiffel d'ici", 'la torre Eiffel desde aquí'], ['le problème', 'el problema']], pc: [['ce film hier', 'esa película ayer'], ['Paul ce matin', 'a Paul esta mañana']], fp: [['Paul demain', 'a Paul mañana'], ['un film ce soir', 'una película esta noche']], fs: [['Paul la semaine prochaine', 'a Paul la semana que viene'], ['la mer cet été', 'el mar este verano']], imp: [['Paul tous les jours avant', 'a Paul todos los días antes'], ['la mer depuis la fenêtre', 'el mar desde la ventana']], cd: [['mieux avec des lunettes', 'mejor con lentes'], ['plus de films avec plus de temps', 'más películas con más tiempo']] },
+  'devoir': { pres: [['travailler demain', 'trabajar mañana'], ['payer le loyer', 'pagar la renta']], pc: [['attendre une heure', 'esperar una hora'], ['travailler hier', 'trabajar ayer']], fp: [['attendre un peu', 'esperar un poco'], ['travailler ce week-end', 'trabajar este fin de semana']], fs: [['attendre un peu', 'esperar un poco'], ['travailler cet été', 'trabajar este verano']], imp: [['travailler le week-end avant', 'trabajar los fines de semana antes'], ['rentrer avant minuit', 'volver antes de medianoche']], cd: [['dormir plus', 'dormir más'], ['arrêter le café', 'dejar el café']] },
+  'mettre': { pres: [['la table', 'la mesa'], ['trop de sucre', 'demasiada azúcar']], pc: [['de la musique hier soir', 'música anoche'], ['trop de sel', 'demasiada sal']], fp: [['un film ce soir', 'una película esta noche'], ['la table', 'la mesa']], fs: [['la table plus tard', 'la mesa más tarde'], ['de la musique à la fête', 'música en la fiesta']], imp: [['trop de sel avant', 'demasiada sal antes'], ['la table tous les soirs', 'la mesa todas las noches']], cd: [['moins de sel', 'menos sal'], ['la table dehors', 'la mesa afuera']] },
+  'parler': { pres: [['un peu français', 'un poco de francés'], ['trop vite', 'demasiado rápido']], pc: [['avec Paul hier', 'con Paul ayer'], ['de politique hier soir', 'de política anoche']], fp: [['avec Paul demain', 'con Paul mañana'], ['français à Paris', 'francés en París']], fs: [['français un jour', 'francés algún día'], ['avec Paul lundi', 'con Paul el lunes']], imp: [['trop vite avant', 'demasiado rápido antes'], ['anglais au travail', 'inglés en el trabajo']], cd: [['mieux avec plus de pratique', 'mejor con más práctica'], ['français tous les jours à Paris', 'francés todos los días en París']] },
+  'aimer': { pres: [['cette chanson', 'esta canción'], ['le café', 'el café']], pc: [['ce film', 'esta película'], ["le concert d'hier", 'el concierto de ayer']], fp: [['ce resto', 'este restaurante'], ['la surprise', 'la sorpresa']], fs: [['ce film', 'esta película'], ['la surprise', 'la sorpresa']], imp: [["cette chanson à l'époque", 'esta canción en esa época'], ["l'école", 'la escuela']], cd: [['voir la mer', 'ver el mar'], ['vivre à Paris', 'vivir en París']] },
+  'sortir': { pres: [['tous les samedis', 'todos los sábados'], ['du travail à 18h', 'del trabajo a las 6']], pc: [['hier soir', 'anoche'], ['avec des amis samedi dernier', 'con amigos el sábado pasado']], fp: [['ce soir', 'esta noche'], ['avec des amis demain', 'con amigos mañana']], fs: [['avec des amis samedi', 'con amigos el sábado'], ['plus tard', 'más tarde']], imp: [["tous les samedis à l'époque", 'todos los sábados en esa época'], ["tous les week-ends l'an dernier", 'todos los fines de semana el año pasado']], cd: [['bien ce soir', 'con gusto esta noche'], ['plus souvent avec moins de travail', 'más seguido con menos trabajo']] },
+  'partir': { pres: [['demain matin', 'mañana en la mañana'], ['en vacances lundi', 'de vacaciones el lunes']], pc: [['tôt hier', 'temprano ayer'], ['en vacances lundi dernier', 'de vacaciones el lunes pasado']], fp: [['dans dix minutes', 'en diez minutos'], ['en vacances cet été', 'de vacaciones este verano']], fs: [['en vacances en août', 'de vacaciones en agosto'], ['après le film', 'después de la película']], imp: [['en vacances en août, avant', 'de vacaciones en agosto, antes'], ['au travail à 7h', 'al trabajo a las 7']], cd: [['bien en vacances', 'con gusto de vacaciones'], ['plus tôt sans ce rendez-vous', 'más temprano sin esta cita']] },
+  'comprendre': { pres: [['la question', 'la pregunta'], ["l'espagnol", 'el español']], pc: [['le problème hier', 'el problema ayer'], ['la blague', 'el chiste']], fp: [['plus tard', 'más tarde'], ['le film sans sous-titres', 'la película sin subtítulos']], fs: [['un jour', 'algún día'], ['tout dans un an', 'todo en un año']], imp: [['un peu au début', 'un poco al principio'], ["tout sauf l'accent", 'todo menos el acento']], cd: [['mieux avec des sous-titres', 'mejor con subtítulos'], ['tout sans le bruit', 'todo sin el ruido']] },
+  'attendre': { pres: [['le bus', 'el autobús'], ['Paul devant le café', 'a Paul afuera del café']], pc: [['une heure hier', 'una hora ayer'], ['Paul hier soir', 'a Paul anoche']], fp: [['le prochain bus', 'el próximo autobús'], ['ici', 'aquí']], fs: [['Paul à la gare', 'a Paul en la estación'], ['devant le ciné', 'afuera del cine']], imp: [['le bus sous la pluie', 'el autobús bajo la lluvia'], ['une réponse depuis lundi', 'una respuesta desde el lunes']], cd: [['dehors sans cette pluie', 'afuera sin esta lluvia'], ['des heures pour ce concert', 'horas por este concierto']] },
+  'boire': { pres: [['un café le matin', 'un café en la mañana'], ['trop de café', 'demasiado café']], pc: [['un verre hier soir', 'un trago anoche'], ["beaucoup d'eau hier", 'mucha agua ayer']], fp: [['un verre ce soir', 'un trago esta noche'], ["de l'eau", 'agua']], fs: [['un café plus tard', 'un café más tarde'], ['un verre après le travail', 'un trago después del trabajo']], imp: [['trop de café avant', 'demasiado café antes'], ['un chocolat chaud tous les hivers', 'un chocolate caliente todos los inviernos']], cd: [['bien un verre', 'con gusto un trago'], ['moins de café en vacances', 'menos café en vacaciones']] },
 };
 const cap = x => x.charAt(0).toUpperCase() + x.slice(1);
 // A whole sentence for one form. n picks the example; for vous, odd n asks for usted (one person, formal) and even n

@@ -48,7 +48,7 @@ export const GUIDE = `
     <li><b>Corrige-moi</b> te da 3 versiones: <b>correct</b>, <b>naturel</b> (como lo diría en voz alta un parisino de 25 años) y <b>texto</b>.</li>
     <li><b>Aide-moi à réfléchir</b> primero te hace preguntas para que lo encuentres tú. Más lento, pero se queda mucho mejor. Úsalo cuando no estés cansado.</li>
     <li>Lee la versión <b>naturel</b> en voz alta (▶) y róbate las frases. Toca <b>+</b> en cualquier cosa de <i>À garder</i>.</li>
-    <li>¿Atorado en algo? La caja de <b>question rapide</b> contesta lo que sea: <i>« c'est quoi la diff entre chelou et bizarre ? »</i></li>
+    <li>¿Atorado en algo? La caja de <b>question rapide</b> contesta lo que sea: <i>« c'est quoi la diff entre chelou et bizarre ? »</i>. Toca <b>↩︎ Répondre</b> para seguir la conversación, ahí o debajo de una corrección.</li>
   </ul>
 </div>
 
@@ -90,7 +90,11 @@ export const GUIDE = `
 <div class="card tint-peche">
   <h3>💪 Leçons → Entraînement</h3>
   <ul class="guide-list">
-    <li><b>Verb gym</b>: 60 segundos, todas las formas verbales que puedas escribir. 20 verbos × 4 tiempos (ahora, pasado, “voy a ir”, “iré”). Practica las formas que más fallas, y cada fallo se vuelve tarjeta. Además, <b>todas las sesiones traen rondas de verbos de opción múltiple</b> con los tiempos mezclados (1 ronda en 2 min, 2 en 5 min, 3 en 10 min): ves una frase en español, completas la misma en francés y, si fallas, te dice por qué. Las que fallas vuelven primero.</li>
+    <li><b>Verb gym</b>: 60 segundos, todas las formas verbales que puedas escribir. 20 verbos × 6 tiempos (ahora, pasado, “iba”, “voy a ir”, “iré”, “iría”). Practica las formas que más fallas, y cada fallo se vuelve tarjeta. Además, <b>todas las sesiones traen rondas de verbos de opción múltiple</b> con los tiempos mezclados (1 ronda en 2 min, 2 en 5 min, 3 en 10 min): ves una frase en español, completas la misma en francés y, si fallas, te dice por qué. Las que fallas vuelven primero.</li>
+    <li><b>À voix haute</b>: ves la frase en español y la <b>dices</b> en francés. Pote compara cómo suena, no cómo se escribe. Si te oyó mal, toca <i>Me oyó mal: lo dije bien</i>. Si el micrófono no funciona dentro de la app (pasa en iPhone), cambia solo al 🎤 del teclado; ponlo en francés (🌐).</li>
+    <li><b>Petits mots</b>: <i>y, en, le, lui, dont, où</i>. Las palabritas que en español se dicen de otra forma o no se dicen, dentro de una frase y con la regla.</li>
+    <li><b>Vrai français</b>: la misma frase como en el libro (<i>je ne sais pas</i>), normal (<i>j'sais pas</i>) y rápida (<i>chépa</i>). Oyes la rápida y eliges qué quiere decir.</li>
+    <li>Los tres también salen en tus sesiones. En modo silencioso, los de hablar y escuchar se cambian por otros.</li>
     <li><b>Dialogues</b>: conversaciones que funcionan <b>sin conexión</b>. Intenta tu propia respuesta primero y luego elige la más natural de 3. Perfecto para un avión.</li>
     <li><b>Kit situation</b>: ¿se viene algo (una cena con franceses, un viaje)? Descríbelo y Pote te arma un kit: frases que vas a necesitar, preguntas que te van a hacer, tips y una simulación para ensayar. Se guarda para usarlo sin conexión.</li>
     <li><b>Écoute du jour</b>: un canal francés al día, abierto en sus YouTube Shorts (clips de un minuto o menos). Ve un clip sin subtítulos, luego con subtítulos, y anota lo que agarraste. Más abajo hay otros canales y una búsqueda por tema (videos de menos de 4 min).</li>

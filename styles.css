@@ -342,3 +342,10 @@ body.sheet-open main { padding-bottom: 200px; }
 .weekbars .col { width: 100%; border-radius: 6px 6px 3px 3px; }
 .weekbars b { font-size: 11px; } .weekbars span { color: var(--ink-soft, #7a7f8c); font-size: 10px; white-space: nowrap; }
 .who-hint { margin: 0 0 10px; }
+
+/* v2.4 say it out loud, little words, real French */
+.options.two { grid-template-columns: 1fr 1fr; } .options.two .opt { text-align: center; font-size: 18px; font-weight: 600; } .options.two .idk { grid-column: 1 / -1; }
+.say3 .row { padding: 6px 0; border-bottom: 1px solid var(--line); } .say3 b { display: block; font-size: 17px; }
+.say3 + .small { margin-top: 8px; }
+/* v2.4 replies in the Brouillon */
+.thread { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; } .thread .bubble { white-space: pre-wrap; font-size: 15px; overflow-wrap: anywhere; max-width: 92%; }

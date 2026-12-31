@@ -1,6 +1,6 @@
 # Pote: 15 ideas, most useful first
 
-**Built so far:** 1 (voice + call mode in conversations), 7 (Écoute du jour), 8 (verb gym), 10 (mistake cards), 12 (situation kits), 13 (offline dialogues), 14 (weekly backup), 15 (progress & cost dashboard).
+**Built so far:** 1 (voice + call mode in conversations), 5 (natural-speed ladder), 7 (Écoute du jour), 8 (verb gym), 10 (mistake cards), 12 (situation kits), 13 (offline dialogues), 14 (weekly backup), 15 (progress & cost dashboard).
 
 Ranked by how much each would help you go from "I understand 20%" to "I can hold a conversation", weighed against effort.
 

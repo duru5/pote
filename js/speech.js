@@ -63,22 +63,30 @@ export function speak(text, { rate, onend, auto = false } = {}) {
 }
 export const stopSpeaking = () => synth && synth.cancel();
 // Leaving the app (home screen, lock, another app) always stops any speech.
-document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') stopSpeaking(); });
-window.addEventListener('pagehide', () => stopSpeaking());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') { stopSpeaking(); stopListening(); } });
+window.addEventListener('pagehide', () => { stopSpeaking(); stopListening(); });
 
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 export const canListen = !!Rec;
 
+let live = null;
+export const stopListening = () => { const r = live; live = null; if (r) try { r.abort(); } catch {} };
+// On iPhone, a home-screen app may refuse the microphone ("service-not-allowed") or just never answer. A time limit
+// turns that silence into an error ("hang"), so the screen can offer the keyboard's own microphone instead.
 export function listen({ maxMs = 8000 } = {}) {
   return new Promise((resolve, reject) => {
     if (!Rec) return reject(new Error('unsupported'));
     const r = new Rec();
     r.lang = 'fr-FR'; r.interimResults = false; r.maxAlternatives = 3;
-    let done = false;
-    r.onresult = e => { done = true; resolve([...e.results[0]].map(a => a.transcript)); };
-    r.onerror = e => { if (!done) reject(new Error(e.error)); };
-    r.onend = () => { if (!done) reject(new Error('no-speech')); };
-    r.start();
+    let done = false, started = false;
+    stopSpeaking(); stopListening(); live = r;
+    const end = f => { if (done) return; done = true; clearTimeout(dog); if (live === r) live = null; f(); };
+    const dog = setTimeout(() => { end(() => reject(new Error(started ? 'no-speech' : 'hang'))); try { r.abort(); } catch {} }, maxMs + 4000);
+    r.onstart = () => { started = true; };
+    r.onresult = e => end(() => resolve([...e.results[0]].map(a => a.transcript)));
+    r.onerror = e => end(() => reject(new Error(e.error)));
+    r.onend = () => end(() => reject(new Error('no-speech')));
+    try { r.start(); } catch (e) { return end(() => reject(new Error('hang'))); }
     setTimeout(() => { try { r.stop(); } catch {} }, maxMs);
   });
 }

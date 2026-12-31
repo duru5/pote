@@ -2,7 +2,7 @@ import { PHRASES, SLANG, SAY, LISTEN, GRAMMAR, READINGS, SCENARIOS, WRITE_PROMPT
 import * as st from './store.js';
 import { S, update, today, uid } from './store.js';
 import * as ai from './ai.js';
-import { speak, stopSpeaking, canListen, listen, similarity, diffWords, norm, frVoices, sortedVoices, voiceKey, voiceLabel, voiceQuality } from './speech.js';
+import { speak, stopSpeaking, canListen, listen, stopListening, similarity, diffWords, norm, frVoices, sortedVoices, voiceKey, voiceLabel, voiceQuality } from './speech.js';
 import { VAPID_PUBLIC } from './config.js';
 import { GUIDE } from './guide.js';
 import * as notif from './notif.js';
@@ -10,7 +10,10 @@ import * as daily from './daily.js';
 import * as gloss from './gloss.js';
 import { DIALOGUES } from './dialogues.js';
 import { SOURCES, shortSearch } from './ecoute.js';
-import { VERBS, TENSES, PRON, PRON_EN, conj, variants, choices, spanish, verbOfCard, sentence } from './verbs.js';
+import { VERBS, TENSES, PRON, PRON_EN, conj, variants, choices, spanish, verbOfCard, sentence, howBuilt } from './verbs.js';
+import { judge } from './oral.js';
+import * as petits from './petits.js';
+import { REEL, pickSet as pickReel } from './reel.js';
 import { wordOfHour, localNow, FIRST as WH_FIRST, LAST as WH_LAST } from './wordhour.js';
 import * as bases from './bases.js';
 
@@ -43,7 +46,7 @@ function toast(msg) {
   document.body.appendChild(t); setTimeout(() => t.remove(), 2200);
 }
 function render(html, tab) {
-  stopSpeaking();
+  stopSpeaking(); stopListening();
   app.innerHTML = `<div class="fade-in">${html}</div>`;
   window.scrollTo(0, 0);
   setTab(tab);
@@ -247,8 +250,9 @@ function buildSession(mins, only) {
   if (only) return [makeItem(only, [], true)].filter(Boolean);
   const n = mins <= 2 ? 4 : mins <= 5 ? 8 : 14;
   // Reviews first: what's about to slip matters more than something new.
-  // Verbs always get their place (multiple choice, mixed tenses): 1 round in 2 min, 2 in 5 min, 3 in 10 min.
-  const maxRev = n / 2;
+  // Verbs always get their place (multiple choice, mixed tenses): 1 round in 2 min, 2 in 5 min, 3 in 10 min, plus a round
+  // said out loud. Little words and real-speed listening take turns in 5 min; 10 min has both.
+  const maxRev = mins <= 2 ? 2 : mins <= 5 ? 3 : 7;
   const maxNew = mins <= 2 ? 1 : mins <= 5 ? 2 : 3;
   const items = st.dueCards().filter(cardReady).slice(0, maxRev).map(c => ({ type: 'card', card: c, key: 'c' + c.id }));
   let nNew = 0;
@@ -257,7 +261,9 @@ function buildSession(mins, only) {
     const it = makeItem(t, items); if (!it) return;
     items.push(it); if (it.type === 'new') nNew++;
   };
-  const plan = mins <= 2 ? ['verb', 'new', Math.random() < 0.5 ? 'bases' : 'say', 'say'] : mins <= 5 ? ['verb', 'verb', 'new', 'bases', 'listen', 'grammar', 'new', 'say'] : ['verb', 'verb', 'verbtype', 'new', 'say', 'bases', 'grammar', 'new', 'listen', 'speak', 'say', 'new', 'grammar', 'bases'];
+  const plan = mins <= 2 ? ['verb', ...shuffle(['oral', 'new', pick(['petits', 'reel', 'bases'])]), 'say']
+    : mins <= 5 ? ['verb', 'verb', 'oral', pick(['petits', 'reel']), pick(['new', 'new', 'bases']), pick(['bases', 'grammar']), 'new', 'say']
+    : ['verb', 'verb', 'verbtype', 'oral', 'petits', 'reel', 'new', 'say', 'bases', 'grammar', 'new', 'listen', 'speak', 'new'];
   plan.forEach(add);
   for (let k = 0; items.length < n && k < 20; k++) add(pick(['listen', 'say', 'new']));
   const reviews = items.filter(i => i.type === 'card'), rest = shuffle(items.filter(i => i.type !== 'card'));
@@ -268,6 +274,9 @@ function makeItem(type, existing = [], alone = false) {
   const used = new Set(existing.map(i => i.key));
   const s = S();
   const fresh = (arr, keyf) => arr.filter(x => !used.has(keyf(x)));
+  // Quiet: nothing to listen to and nothing to say out loud.
+  if (quiet() && type === 'oral') type = 'verb';
+  if (quiet() && type === 'reel') type = existing.some(i => i.type === 'petits') ? 'bases' : 'petits';
   if (quiet() && (type === 'listen' || type === 'speak')) return makeItem(existing.some(i => i.type === 'bases') ? 'say' : 'bases', existing);
   if (type === 'bases') {
     const avoid = new Set(existing.filter(i => i.type === 'bases').flatMap(i => i.items.map(x => x.id)));
@@ -281,8 +290,11 @@ function makeItem(type, existing = [], alone = false) {
   }
   if (type === 'say') { const lvl = (s.bilans[0]?.cefr || 'A2').startsWith('B') ? 3 : 2; const it = pick(fresh(SAY.filter(x => x.lvl <= lvl), x => 's' + x.id)); return it && { type, item: it, key: 's' + it.id }; }
   if (type === 'listen') { const it = pick(fresh(LISTEN, x => 'l' + x.id)); return it && { type, item: it, key: 'l' + it.id }; }
-  if (type === 'verb' || type === 'verbtype') {
-    const typed = type === 'verbtype', used = existing.filter(i => i.type === 'verb').flatMap(i => i.items);
+  if (type === 'petits') return { type, items: petits.pickSet(4, s.petitStats), key: 'pm' + existing.length };
+  if (type === 'reel') return { type, items: pickReel(3, s.reelStats), key: 'rl' + existing.length };
+  if (type === 'verb' || type === 'verbtype' || type === 'oral') {
+    const typed = type === 'verbtype', used = existing.filter(i => i.type === 'verb' || i.type === 'oral').flatMap(i => i.items);
+    if (type === 'oral') return { type, items: pickVerbSet(alone ? 5 : 3, used), key: 'or' + existing.length };
     return { type: 'verb', typed, items: pickVerbSet(typed ? 3 : alone ? 8 : 4, used), key: 'vb' + existing.length };
   }
   if (type === 'grammar') { const it = pick(fresh(GRAMMAR, x => 'g' + x.id)); return it && { type, item: it, q: pick(it.quiz), key: 'g' + it.id }; }
@@ -302,6 +314,7 @@ function makeItem(type, existing = [], alone = false) {
 const KIND = {
   card: ['Tu te souviens ?', 'ciel'], prod: ['À toi de le dire', 'peche'], new: ['Nouveau', 'beurre'], say: ['Comment on dit ?', 'lavande'], listen: ['Écoute', 'sage'],
   fix: ['Leçon perso', 'rose'], verb: ['Verb gym', 'beurre'], grammar: ['Grammaire de poche', 'ciel'], speak: ['Répète', 'sage'], bases: ['Les bases', 'sage'],
+  oral: ['À voix haute', 'peche'], petits: ['Petits mots', 'ciel'], reel: ['Vrai français', 'sage'],
 };
 
 function viewSession(mins, only) {
@@ -455,7 +468,7 @@ const DRILLS = {
         const i = $('[data-idk]', el); i.disabled = true; if (!b) i.classList.add('chosen');
         if (b && !ok) b.classList.add('wrong');
         logVerb(x, ok, false);
-        $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'bad'}"><div class="row"><div style="flex:1">${ok ? '✓ ' : ''}${verbAnswer(x)}</div>${speakBtn(verbSentence(x).fr, 'tiny-btn')}</div>${o?.why ? `<div class="small">${esc(o.why)}</div>` : ''}</div>`;
+        $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'bad'}"><div class="row"><div style="flex:1">${ok ? '✓ ' : ''}${verbAnswer(x)}</div>${speakBtn(verbSentence(x).fr, 'tiny-btn')}</div>${o?.why ? `<div class="small">${esc(o.why)}</div>` : ''}${!ok && !/raíz|se arma/.test(o?.why || '') && howBuilt(x.v, x.t) ? `<div class="small muted">${esc(howBuilt(x.v, x.t))}</div>` : ''}</div>`;
         speak(verbSentence(x).fr); $('#nb', el).classList.remove('hidden');
       };
       $$('.opt', el).forEach(b => b.onclick = () => pickOpt(b));
@@ -583,7 +596,109 @@ const DRILLS = {
     $('#go', el).onclick = () => next(ok);
     $('#skip', el).onclick = () => next(false);
   },
+  // Say it: the Spanish sentence, then the French out loud. The phone turns speech into text and the sound is compared
+  // (oral.js). If the microphone doesn't work inside the app, the keyboard's own microphone does the same job.
+  oral(it, el, next) {
+    let k = 0, right = 0;
+    const micOk = () => canListen && !S().flags?.micOff;
+    const setMic = off => update(s => { s.flags = { ...(s.flags || {}), micOff: off ? Date.now() : 0 }; });
+    const micIcon = I.mic.replace('<svg', '<svg width="20" height="20"');
+    const step = (note = '') => {
+      const x = it.items[k]; let verdict = null, busyMic = false, quietTries = 0;
+      const mic = micOk();
+      el.innerHTML = `${verbCue(x)}
+        ${mic ? `<div style="text-align:center;margin:20px 0 4px"><button class="btn rose" id="rec" style="padding:16px 26px">${micIcon} Dilo en francés</button><div class="small muted" id="mst" style="margin-top:8px" data-nogloss>Toca y di la frase completa.</div></div>`
+          : `<textarea id="ans" rows="2" placeholder="Di la frase en francés…" autocapitalize="off" autocomplete="off" spellcheck="false" style="margin-top:14px"></textarea>
+            <p class="small muted" style="margin:6px 0 0" data-nogloss>Toca el 🎤 del teclado del iPhone y habla. El teclado tiene que estar en francés (🌐).</p>`}
+        <div id="fb" data-nogloss>${note ? `<div class="feedback mid small">${esc(note)}</div>` : ''}</div>
+        <div class="row between" style="margin-top:8px"><span class="small muted">${k + 1}/${it.items.length}</span>${canListen ? `<button class="linkish small" id="swap" data-nogloss>${mic ? '⌨️ Usar el teclado' : '🎤 Probar el micrófono'}</button>` : ''}</div>
+        <div class="next-bar stack-col"><button class="btn block ${mic ? 'hidden' : ''}" id="ok">Vérifier</button>${IDK}</div>`;
+      const alive = () => document.body.contains(el) && el.contains(fb);
+      const fb = $('#fb', el);
+      const settle = (ok, heard, why = '') => {
+        verdict = ok;
+        ['#rec', '#ans', '#swap', '[data-idk]'].forEach(q => { const n = $(q, el); if (n) n.disabled = true; });
+        $('#rec', el)?.parentElement.remove(); $('#swap', el)?.classList.add('hidden'); $('[data-idk]', el).classList.add('hidden');
+        fb.innerHTML = `<div class="feedback ${ok ? 'good' : 'bad'}"><div class="row"><div style="flex:1">${ok ? '✓ ' : ''}${verbAnswer(x)}</div>${speakBtn(verbSentence(x).fr, 'tiny-btn')}</div>
+          ${heard ? `<div class="small muted">Te oí: « ${esc(heard)} »</div>` : ''}${why ? `<div class="small">${esc(why)}</div>` : ''}
+          ${!ok && heard ? '<button class="linkish small" id="fair" style="margin-top:6px">🙋 Me oyó mal: lo dije bien</button>' : ''}</div>`;
+        const f = $('#fair', el); if (f) f.onclick = () => { stopSpeaking(); settle(true, ''); };
+        speak(verbSentence(x).fr);
+        const b = $('#ok', el); b.classList.remove('hidden'); b.textContent = 'Suivant';
+      };
+      const hear = alts => {
+        const r = judge(x, verbSentence(x).tail, alts);
+        if (r.unclear) { fb.innerHTML = `<div class="feedback mid small">No te entendí bien${r.heard ? `: « ${esc(r.heard)} »` : ''}. Otra vez, sin prisa. <button class="linkish small" id="fair">🙋 Lo dije bien</button></div>`; $('#fair', el).onclick = () => settle(true, ''); return; }
+        settle(r.ok, r.heard, r.why);
+      };
+      const rec = $('#rec', el);
+      if (rec) rec.onclick = async () => {
+        if (busyMic) return; busyMic = true; fb.innerHTML = '';
+        rec.innerHTML = '<span class="spinner"></span> Te escucho…';
+        try { const alts = await listen(); if (!alive() || verdict != null) return; hear(alts); }
+        catch (e) {
+          if (!alive() || verdict != null) return;
+          const soft = e.message === 'no-speech' || e.message === 'aborted';
+          if (!soft && e.message !== 'network') { setMic(true); return step('El micrófono no funciona dentro de la app. Usa el del teclado: hace lo mismo.'); }
+          fb.innerHTML = `<div class="feedback mid small">${soft ? 'No oí nada. Toca y habla enseguida.' : 'El reconocimiento de voz necesita internet.'}${++quietTries >= 2 || !soft ? ' Si no funciona, prueba « Usar el teclado ».' : ''}</div>`;
+        }
+        busyMic = false; if (verdict == null) rec.innerHTML = `${micIcon} Dilo en francés`;
+      };
+      const sw = $('#swap', el); if (sw) sw.onclick = () => { stopListening(); setMic(mic); step(); };
+      $('[data-idk]', el).onclick = () => { stopListening(); settle(false, '', howBuilt(x.v, x.t)); };
+      const go = () => {
+        if (verdict == null) { const a = $('#ans', el)?.value.trim(); return a ? hear([a]) : $('#ans', el)?.focus(); }
+        stopSpeaking(); if (verdict) right++;
+        logVerb(x, verdict, false); // no card on a miss: the phone may simply have misheard
+        k++; k < it.items.length ? step() : next(right >= Math.ceil(it.items.length * 0.66), { mode: mic ? 'voice' : 'keyboard' });
+      };
+      $('#ok', el).onclick = go;
+      const a = $('#ans', el); if (a) a.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+    };
+    step();
+  },
+  petits(it, el, next) {
+    choiceRound(it, el, next, 'petitStats', x => ({
+      top: `<p class="small muted" style="margin:0 0 2px">En español dirías:</p><div class="es">${esc(x.es)}</div><p class="small muted" style="margin:0 0 2px">En francés:</p>
+        <div class="fr-gap">${esc(x.before)}<span class="blank">___</span>${esc(x.after)}</div>`,
+      opts: x.opts, right: x.opts[0],
+      after: `<b>${esc(petits.full(x))}</b>`, why: x.tip || petits.RULES[x.cat].rule, more: x.tip ? petits.RULES[x.cat].rule : '', say: petits.full(x),
+    }));
+  },
+  reel(it, el, next) {
+    choiceRound(it, el, next, 'reelStats', x => ({
+      top: `<p style="margin:0 0 12px" data-nogloss>Así suena de verdad. ¿Qué quiere decir?</p><div class="row" style="gap:12px"><button class="btn bleu" data-say="${esc(x.say)}">${I.play.replace('<svg', '<svg width="18" height="18"')} Écouter</button></div>`,
+      opts: [x.es, ...x.wrong], right: x.es, auto: x.say, after: ladder(x),
+    }));
+  },
 };
+// Three ways to say it, slow to fast, each with its own play button.
+const ladder = x => `<div class="say3">${[['Como en el libro', x.clear, x.clear], ['Normal', x.mid, x.mid], ['En la calle', x.real, x.say]].map(([l, t, s]) => `<div class="row"><div style="flex:1"><span class="small muted">${l}</span><b>${esc(t)}</b></div>${speakBtn(s, 'tiny-btn')}</div>`).join('')}</div><div class="small">${esc(x.es)} · ${esc(x.note)}</div>`;
+// A round of multiple choice over a fixed list; remembers what you miss (stats key) so it comes back first.
+function choiceRound(it, el, next, key, show) {
+  let k = 0, right = 0;
+  const step = () => {
+    const x = it.items[k], v = show(x), opts = shuffle(v.opts);
+    el.innerHTML = `<div class="verb-cue" data-nogloss>${v.top}</div><div class="options${v.opts.every(o => o.length < 7) ? ' two' : ''}" style="margin-top:14px" data-nogloss>${opts.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join('')}${IDK}</div>
+      <div id="fb" data-nogloss></div><div class="small muted" style="margin-top:8px">${k + 1}/${it.items.length}</div>
+      <div class="next-bar hidden" id="nb"><button class="btn block">Suivant</button></div>`;
+    if (v.auto) speak(v.auto, { auto: true });
+    const done = b => {
+      const ok = !!b && opts[+b.dataset.i] === v.right; if (ok) right++;
+      $$('.opt', el).forEach(z => { z.disabled = true; if (opts[+z.dataset.i] === v.right) z.classList.add('right'); });
+      const i = $('[data-idk]', el); i.disabled = true; if (!b) i.classList.add('chosen');
+      if (b && !ok) b.classList.add('wrong');
+      update(s => { const m = s[key] = s[key] || {}, r = m[x.id] || { n: 0, ok: 0 }; r.n++; if (ok) r.ok++; m[x.id] = r; });
+      $('#fb', el).innerHTML = `<div class="feedback ${ok ? 'good' : 'bad'}"><div class="row"><div style="flex:1">${v.after}</div>${v.say ? speakBtn(v.say, 'tiny-btn') : ''}</div>${v.why ? `<div class="small">${esc(v.why)}</div>` : ''}${!ok && v.more ? `<div class="small muted">${esc(v.more)}</div>` : ''}</div>`;
+      if (v.say) speak(v.say);
+      $('#nb', el).classList.remove('hidden');
+    };
+    $$('.opt', el).forEach(b => b.onclick = () => done(b));
+    $('[data-idk]', el).onclick = () => done(null);
+    $('#nb button', el).onclick = () => { k++; k < it.items.length ? step() : next(right >= Math.ceil(it.items.length * 0.66), { mode: 'choice' }); };
+  };
+  step();
+}
 
 // ================= JOURNAL
 function viewJournal(autoSend = false) {
@@ -643,15 +758,43 @@ function viewJournal(autoSend = false) {
       b.disabled = false; b.textContent = 'Envoyer à Pote'; b.insertAdjacentHTML('afterend', errorCard(e));
     }
   };
-  const askIt = async () => {
+  // The last question stays here, with its replies, until a new one is asked.
+  const talk = first => chatThread($('#answer'), { load: () => S().askThread || [], save: t => update(s => { s.askThread = t; }), first });
+  if (S().askThread?.length) talk();
+  const askIt = () => {
     const q = $('#q').value.trim(); if (!q) return;
-    $('#answer').innerHTML = `<div class="row" style="margin-top:12px" data-since="${Date.now()}" data-short><div class="spinner"></div><span class="small elapsed">0 s</span></div>`;
-    try { const a = await ai.askPote(q); $('#answer').innerHTML = `<div class="pote-says" style="margin-top:14px"><div class="avatar">P</div><div style="white-space:pre-wrap;font-size:15px">${esc(a)}</div></div>`; st.tick(); }
-    catch (e) { $('#answer').innerHTML = errorCard(e); }
+    $('#q').value = ''; $('#q').blur(); update(s => { s.askThread = []; }); talk(q);
   };
   $('#askb').onclick = askIt;
   $('#q').onkeydown = e => { if (e.key === 'Enter') askIt(); };
   if (autoSend && $('#txt').value.trim()) $('#send').click();
+}
+
+// A conversation with Pote under a question or a correction: bubbles, then a Répondre button that opens a text box.
+// load/save: where the thread is kept; lead: messages Pote needs for context but that are already on screen.
+function chatThread(box, { load, save, first = '', lead = [] }) {
+  const draw = (sending = '', err = null) => {
+    const t = load();
+    box.innerHTML = `${t.length || sending ? `<div class="thread">${[...t, ...(sending ? [{ who: 'me', text: sending }] : [])].map(m => `<div class="bubble ${m.who === 'me' ? 'me' : 'them'}">${esc(m.text)}</div>`).join('')}</div>` : ''}
+      ${sending && !err ? `<div class="row" style="margin-top:12px" data-since="${Date.now()}" data-short><div class="spinner"></div><span class="small elapsed">0 s</span></div>` : ''}
+      ${err ? errorCard(err) : ''}
+      ${sending && !err ? '' : `<button class="btn small soft" data-reply style="margin-top:12px">↩︎ Répondre</button>
+      <div class="hidden" data-rbox style="margin-top:12px"><textarea rows="2" placeholder="Réponds à Pote…" style="min-height:64px"></textarea><button class="btn small" data-rsend style="margin-top:8px">Envoyer</button></div>`}`;
+    const open = $('[data-reply]', box); if (!open) return;
+    const ta = $('textarea', box), show = () => { open.classList.add('hidden'); $('[data-rbox]', box).classList.remove('hidden'); };
+    open.onclick = () => { show(); ta.focus(); };
+    if (err) { show(); ta.value = sending; } // nothing typed is lost
+    $('[data-rsend]', box).onclick = () => { const v = ta.value.trim(); v ? send(v) : ta.focus(); };
+  };
+  const send = async text => {
+    const before = load(); draw(text);
+    let err = null, a;
+    try { a = await ai.askPote([...lead, ...before, { who: 'me', text }]); } catch (e) { err = e; }
+    if (!err) { if (load().length === before.length) save([...before, { who: 'me', text }, { who: 'pote', text: a }]); st.tick(); }
+    if (!document.body.contains(box)) return;
+    err ? draw(text, err) : draw();
+  };
+  first ? send(first) : draw();
 }
 
 function viewJournalEntry(id) {
@@ -677,7 +820,7 @@ function viewJournalEntry(id) {
       <div class="row" style="gap:14px">${ring(r.score)}<div><div class="tiny">Niveau estimé ${esc(r.level)}</div><div style="margin-top:4px">${esc(r.intent)}</div></div></div>
       <details style="margin-top:12px"><summary class="small muted">Ce que t'as écrit ▾</summary><p style="white-space:pre-wrap;margin:8px 0 0">${esc(j.text)}</p></details>
     </div>
-    <div class="card tint-peche"><div class="pote-says"><div class="avatar">P</div><div>${esc(r.pote)}</div></div></div>
+    <div class="card tint-peche"><div class="pote-says"><div class="avatar">P</div><div>${esc(r.pote)}</div></div><div id="jthread"></div></div>
     ${think ? `<div class="card tint-lavande"><b>Réfléchis d'abord…</b><ol style="padding-left:20px;margin:10px 0">${r.think.map(q => `<li style="margin:6px 0">${esc(q)}</li>`).join('')}</ol>
       <textarea id="retry" placeholder="Réessaie avec ces indices…" style="min-height:90px"></textarea>
       <div id="retryfb"></div>
@@ -687,6 +830,11 @@ function viewJournalEntry(id) {
     ${r.corrections.length ? `<div class="card"><b>Corrections</b>${r.corrections.map(c => `<div class="fix"><div><span class="o">${esc(c.original)}</span> → <span class="f">${esc(c.fixed)}</span></div><div class="small muted" style="margin-top:3px">${esc(c.why)} <span class="chip rose" style="margin-left:4px">${esc(c.tag)}</span></div></div>`).join('')}</div>` : ''}
     ${r.vocab.length ? `<div class="card tint-sauge"><b>À garder</b>${r.vocab.map((v, i) => `<div class="fix row"><div style="flex:1"><b>${esc(v.fr)}</b> · ${esc(v.en)}<div class="small muted">${esc(v.note)}</div></div>${speakBtn(v.fr)}<button class="icon-btn" data-add="${i}" aria-label="Ajouter">＋</button></div>`).join('')}</div>` : ''}
   `, 'journal');
+  chatThread($('#jthread'), {
+    load: () => S().journal.find(x => x.id === id)?.thread || [],
+    save: t => update(s => { const e = s.journal.find(x => x.id === id); if (e) e.thread = t; }),
+    lead: [{ who: 'me', text: `I wrote this: « ${j.text} »` }, { who: 'pote', text: `${r.pote}\n\nNatural version: ${r.versions.natural}${r.corrections.length ? `\nCorrections: ${r.corrections.map(c => `${c.original} → ${c.fixed} (${c.why})`).join('; ')}` : ''}` }],
+  });
   if (think) {
     $('#reveal').onclick = () => { $('#vers').classList.remove('hidden'); $('#reveal').classList.add('hidden'); $('#vers').scrollIntoView({ behavior: 'smooth' }); };
     $('#recheck').onclick = async () => {
@@ -868,6 +1016,22 @@ function viewDialogue(id) {
   step();
 }
 
+// ================= PETITS MOTS + VRAI FRANÇAIS (reference pages)
+const got = (key, id) => { const r = S()[key]?.[id]; return r ? `<span class="small muted">${r.ok}/${r.n}</span>` : ''; };
+function viewPetits() {
+  render(`${topBar('Petits mots', '#/lessons')}
+    <p class="muted" style="margin:-6px 0 14px" data-nogloss>Las palabritas que el español dice de otra forma, o no dice. Aprende la idea, y luego practícalas en frases.</p>
+    <a class="btn block" href="#/drill/petits" style="margin-bottom:14px">C'est parti</a>
+    ${Object.entries(petits.RULES).map(([c, r]) => `<div class="card" data-nogloss><h3>${esc(r.t)}</h3><p class="small" style="margin:4px 0 6px">${esc(r.rule)}</p>
+      ${petits.PETITS.filter(x => x.cat === c).map(x => `<div class="ex"><div class="row"><div class="fr" style="flex:1">${esc(x.before)}<b>${esc(x.opts[0])}</b>${esc(x.opts[0].endsWith("'") ? x.after.trimStart() : x.after)}</div>${got('petitStats', x.id)}${speakBtn(petits.full(x), 'tiny-btn')}</div><div class="en">${esc(x.es)}</div></div>`).join('')}</div>`).join('')}`, 'lessons');
+}
+function viewReel() {
+  render(`${topBar('Vrai français', '#/lessons')}
+    <p class="muted" style="margin:-6px 0 14px" data-nogloss>La misma frase de tres formas: como en el libro, como la dice todo el mundo, y como suena rápido en la calle.</p>
+    <a class="btn block" href="#/drill/reel" style="margin-bottom:14px">C'est parti</a>
+    ${REEL.map(x => `<div class="card" data-nogloss style="padding:12px 16px">${ladder(x)}${got('reelStats', x.id)}</div>`).join('')}`, 'lessons');
+}
+
 // ================= VERB GYM
 const vkey = (v, i, t) => `${v.inf}|${t}|${i}`;
 function pickVerbItem(tenses, avoid = '') {
@@ -914,7 +1078,7 @@ const verbCue = it => {
   <div class="es">${esc(x.who)} <b>${esc(x.verb)}</b> ${esc(x.rest)}.</div>
   <p class="small muted">En francés:</p>
   <div class="fr-gap"><span class="blank">______</span> ${esc(x.tail)}.</div>
-  <div class="what"><span class="inf">${esc(it.v.inf)}</span><span class="who">${PRON[it.i]}<small>${x.usted ? 'usted (formal)' : it.i === 4 ? 'ustedes' : esc(PRON_EN[it.i])}</small></span><span class="chip ${it.t === 'pres' ? 'sage' : it.t === 'pc' ? 'rose' : it.t === 'fp' ? 'lavande' : 'ciel'}">${TENSES[it.t].fr}</span></div></div>`;
+  <div class="what"><span class="inf">${esc(it.v.inf)}</span><span class="who">${PRON[it.i]}<small>${x.usted ? 'usted (formal)' : it.i === 4 ? 'ustedes' : esc(PRON_EN[it.i])}</small></span><span class="chip ${it.t === 'pres' ? 'sage' : it.t === 'pc' ? 'rose' : it.t === 'fp' ? 'lavande' : it.t === 'imp' ? 'beurre' : it.t === 'cd' ? 'peche' : 'ciel'}">${TENSES[it.t].fr}</span></div></div>`;
 };
 // After answering: the whole sentence with the form in bold, and its Spanish.
 const verbAnswer = it => {
@@ -927,7 +1091,7 @@ function viewVerbs(which) {
   if (which && which !== 'go') {
     const v = VERBS.find(x => x.inf === decodeURIComponent(which)); if (!v) return viewVerbs();
     render(`${topBar(v.inf, '#/verbs')}<p class="muted" style="margin:-6px 0 12px">${esc(v.en)}</p>
-      <div class="card">${[['pres', 'pc'], ['fp', 'fs']].map(ts => `<table class="conj"><tr><th></th>${ts.map(t => `<th>${TENSES[t].fr}</th>`).join('')}</tr>
+      <div class="card">${[['pres', 'imp'], ['pc', 'fp'], ['fs', 'cd']].map(ts => `<table class="conj"><tr><th></th>${ts.map(t => `<th>${TENSES[t].fr}</th>`).join('')}</tr>
       ${PRON.map((p, i) => `<tr><td class="muted">${i === 2 ? 'il/elle/on' : i === 5 ? 'ils/elles' : p}</td>${ts.map(t => `<td>${esc(conj(v, i, t).replace(/^(je |tu |il |nous |vous |ils )/, ''))}</td>`).join('')}</tr>`).join('')}</table>`).join('')}</div>
       <div class="card tint-beurre"><div class="row"><b style="flex:1">${esc(v.ex)}</b>${speakBtn(v.ex)}</div>
       <p class="small muted" style="margin:6px 0 0" data-nogloss>Passé composé con <b>${v.aux}</b>${v.aux === 'être' ? ': el participio concuerda como un adjetivo (elle est allée, ils sont allés).' : '.'}</p></div>`, 'lessons');
@@ -1015,6 +1179,11 @@ function viewLessons(anchor) {
       <div class="tile" style="background:var(--peche)" data-go="#/ecoute"><span class="ico">🎧</span><div><h3>Écoute du jour</h3><p>Du vrai français</p></div></div>
       <div class="tile" style="background:var(--sauge)" data-go="#/kit"><span class="ico">🎒</span><div><h3>Kit situation</h3><p>Prépare un moment</p></div></div>
       <div class="tile" style="background:var(--lavande)" data-go="#/lessons#offline"><span class="ico">🗺️</span><div><h3>Dialogues</h3><p>Sans internet</p></div></div>
+    </div>
+    <div class="card" style="padding:4px 14px;margin-top:14px">
+      ${row('#/drill/oral', '🎤', 'var(--peche)', 'À voix haute', 'Di las frases, Pote te escucha')}
+      ${row('#/petits', '🧷', 'var(--bleu-soft)', 'Petits mots', 'y, en, le, lui, dont…')}
+      ${row('#/reel', '🏃', 'var(--sauge)', 'Vrai français', "je ne sais pas → chépa")}
     </div>
 
     <div class="section-title" id="convos"><h2>Discuter</h2><span class="small muted">avec Pote en personnage</span></div>
@@ -1971,7 +2140,7 @@ function statusBanners() {
 }
 
 // Weekly accuracy from the answer log, for the quiz grader and the Moi page.
-const MODE_FR = { 'card:cloze': 'phrases à compléter', 'card:convo': 'conversations', 'card:translate': 'traduire (écrit)', 'card:meaning': 'sens (choix)', lesson: 'leçons perso', bases: 'les bases', verb: 'verbes', say: 'comment on dit', listen: 'écoute', grammar: 'grammaire', speak: 'répète', new: 'nouveaux mots', bilan: 'quiz' };
+const MODE_FR = { 'card:cloze': 'phrases à compléter', 'card:convo': 'conversations', 'card:translate': 'traduire (écrit)', 'card:meaning': 'sens (choix)', lesson: 'leçons perso', bases: 'les bases', oral: 'à voix haute', petits: 'petits mots', reel: 'vrai français', verb: 'verbes', say: 'comment on dit', listen: 'écoute', grammar: 'grammaire', speak: 'répète', new: 'nouveaux mots', bilan: 'quiz' };
 function answerSummary() {
   const a = st.answerStats(6);
   const wk = a.weeks.filter(w => w.n).map(w => `${new Date(w.from).toISOString().slice(5, 10)}: ${w.pct}% of ${w.n}`).join(', ');
@@ -2041,6 +2210,8 @@ function route() {
     case 'grammar': return viewGrammar(b);
     case 'convo': return viewConvo(b);
     case 'verbs': return viewVerbs(b);
+    case 'petits': return viewPetits();
+    case 'reel': return viewReel();
     case 'dial': return viewDialogue(b);
     case 'kit': return viewKit(b);
     case 'ecoute': return viewEcoute();
@@ -2054,6 +2225,8 @@ function route() {
 st.migrateCards(byId); st.backfillContext(); st.refreshFromContent(byId); st.rescanEnglish();
 // v2.3: the futur simple is new; if tenses were picked by hand before, it joins them once (it can be turned off).
 if (!S().flags?.fsAdded) update(s => { if (s.verbTenses && !s.verbTenses.includes('fs')) s.verbTenses = [...s.verbTenses, 'fs']; s.flags = { ...(s.flags || {}), fsAdded: 1 }; });
+// v2.4: same for the imparfait and the conditionnel.
+if (!S().flags?.impAdded) update(s => { if (s.verbTenses) s.verbTenses = [...new Set([...s.verbTenses, 'imp', 'cd'])]; s.flags = { ...(s.flags || {}), impAdded: 1 }; });
 st.fixVerbCards(id => { const x = verbOfCard(id); if (!x) return null; const y = sentence(x.v, x.i, x.t); return { en: spanish(x.v, x.i, x.t), ex: y.fr, exEn: y.es }; });
 // Every card that didn't come from a curated list gets checked once by Pote (in the background,
 // in batches): junk is removed, weak cards rewritten, and mistake cards get a fill-the-blank sentence.

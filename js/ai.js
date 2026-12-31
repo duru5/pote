@@ -258,10 +258,15 @@ scenario: a role-play to rehearse it: title (French), sub (Spanish, one line), r
   });
 }
 
-export async function askPote(question) {
+// msgs: the conversation so far, [{ who: 'me' | 'pote', text }], ending with what the learner just wrote (or just a question).
+// Long threads send the opening exchange plus the latest ones, so a chat doesn't get more expensive with every reply.
+export async function askPote(msgs) {
+  if (typeof msgs === 'string') msgs = [{ who: 'me', text: msgs }];
+  if (msgs.length > 13) msgs = [...msgs.slice(0, 2), ...msgs.slice(-11)];
+  const last = msgs.at(-1).text, before = msgs.slice(0, -1).map(m => ({ role: m.who === 'me' ? 'user' : 'assistant', content: m.text }));
   return ask({ feat: 'questions', 
     effort: 'low', max_tokens: 4000, fast: true,
-    messages: [{ role: 'user', content: `${question}\n\n(Answer as Pote: short and practical, explanations in Spanish, examples in natural spoken French with their Spanish meaning, register labels on any slang. Plain text, no markdown headers; you may use short lines.)` }],
+    messages: [...before, { role: 'user', content: `${last}\n\n(${before.length ? "This continues the conversation above: build on it, don't repeat what you already said. If they answered in French with a mistake that matters, give the natural version first. " : ''}Answer as Pote: short and practical, explanations in Spanish, examples in natural spoken French with their Spanish meaning, register labels on any slang. Plain text, no markdown headers; you may use short lines.)` }],
   });
 }
 
