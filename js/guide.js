@@ -128,7 +128,7 @@ export const GUIDE = `
     <li>Escribir <b>Brouillons</b>: se guardan y se corrigen solos al aterrizar</li>
   </ul>
   <p>Necesita internet: conversaciones con Pote, corregir el diario, la caja de preguntas, historias nuevas, kits nuevos, Écoute (YouTube).</p>
-  <p style="margin-bottom:0"><b>Antes de un vuelo:</b> abre la app con wifi un par de minutos, para que se guarde la versión más nueva, se escriba la Histoire du jour y Pote termine de preparar tus tarjetas (si en el inicio aparece una tarjeta 🇪🇸 o “cartes pas encore relues”, deja la app abierta hasta que desaparezca). Descarga también una voz francesa Mejorada en Ajustes de iOS (funcionan sin conexión). Répète puede necesitar internet, según tu iPhone.</p>
+  <p style="margin-bottom:0"><b>Antes de un vuelo:</b> abre la app con wifi un par de minutos, para que se guarde la versión más nueva, se escriba la Histoire du jour y Pote termine de preparar tus tarjetas (si en el inicio aparece una tarjeta 🇪🇸 o “cartes pas encore relues”, deja la app abierta hasta que desaparezca). Descarga también una voz francesa Mejorada en Ajustes de iOS (funcionan sin conexión).</p>
 </div>
 
 <div class="card">
