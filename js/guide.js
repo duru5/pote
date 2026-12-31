@@ -134,7 +134,7 @@ export const GUIDE = `
 <div class="card">
   <h3>🔑 Clé API y costos</h3>
   <ul class="guide-list">
-    <li>Pote usa Claude para todo lo que tiene que calificar o escribir. Una entrada de diario o una respuesta en conversación cuesta como 1–3 centavos de dólar.</li>
+    <li>Pote usa Claude para todo lo que tiene que calificar o escribir. Una respuesta en conversación cuesta como 1–2 centavos de dólar; una entrada de diario, como 4–5.</li>
     <li>Pon la <b>fecha de expiración</b> de tu clave en Réglages: te aviso 5 días antes (en la app, y como notificación si los recordatorios están activados).</li>
     <li>Si se acaban los créditos o la clave deja de funcionar, aparece un aviso. Todo lo demás sigue funcionando.</li>
   </ul>

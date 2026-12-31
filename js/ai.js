@@ -4,8 +4,8 @@ const SDK_URL = '../vendor/anthropic-sdk.mjs';
 let Anthropic = null;
 import { S, update, topTags, openMistakes, NAT_FIELDS, cardFields } from './store.js';
 
-const MODEL = 'claude-opus-5-5';      // grading, check-ins, debriefs, kits, stories
-const FAST = 'claude-sonnet-5-5';      // quick drill checks and chat turns: half the price
+const MODEL = 'claude-opus-5-5';      // Brouillon, check-ins, debriefs, kits, stories, the daily conversation check
+const FAST = 'claude-sonnet-5-5';      // quick drill checks, chat turns, card review: half the price
 // $ per million tokens (platform.claude.com pricing, Dec 2026). Used only for the cost estimate on Moi.
 const PRICE = { 'claude-opus-5-5': { in: 4, out: 20, cr: 0.2 }, 'claude-sonnet-5-5': { in: 2, out: 10, cr: 0.1 } };
 function logUsage(model, u, feat = 'autre') {
@@ -146,7 +146,7 @@ const JOURNAL = obj({
 export async function gradeJournal(text, mode) {
   const think = mode === 'think';
   return ask({ feat: 'brouillon', 
-    effort: 'medium',
+    effort: 'low', // graded the same as medium in a blind test (Dec 2026), 38% cheaper
     schema: JOURNAL,
     messages: [{ role: 'user', content: `Journal entry (may mix French, English and Spanish, may be broken):
 """${text}"""
@@ -328,7 +328,8 @@ export async function reviewCards(list, others = []) {
     ? `- id ${c.id} · MISTAKE card (from ${c.src}): wrote « ${cut(c.orig, 120)} » → correction « ${cut(c.fr, 120)} »${c.en ? ` · why: ${cut(c.en, 200)}` : ''}${c.ctx ? ` · their sentence: « ${cut(c.ctx, 200)} »` : ''}${c.reviewed ? ' · LOCKED (verdict keep, fr stays exactly as is, only write the lesson)' : ''}`
     : `- id ${c.id} · WORD card (from ${c.src})${c.reviewed || c.keep || ['slang', 'kit', 'verbs'].includes(c.src) ? ' · LOCKED (verdict keep, only write the exercises)' : ''}: « ${cut(c.fr, 120)} » = ${cut(c.en, 120)}${c.ex ? ` · example « ${cut(c.ex, 140)} » (${cut(c.exEn, 140)})` : ''}`;
   const rest = others.length ? `\n\nOther cards already in the deck (for spotting duplicates only, don't return them): ${others.map(c => `« ${cut(c.fr, 60)} »`).join(', ')}` : '';
-  return (await ask({ feat: 'exercices', effort: 'low', schema: REVIEW, max_tokens: 16000, timeout: 240000,
+  // Sonnet on purpose: in a blind test its fill-the-blank sentences were better than Opus's. It thinks more, hence the room.
+  return (await ask({ feat: 'exercices', fast: true, effort: 'low', schema: REVIEW, max_tokens: 24000, timeout: 240000,
     messages: [{ role: 'user', content: `Review these flashcards from the learner's spaced-repetition deck. Every card should teach something real that they'll use when speaking or texting. Return one item per card, same id.
 
 verdict:

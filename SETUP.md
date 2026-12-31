@@ -18,7 +18,7 @@ Grading, the journal, conversations, the weekly check-in and new stories use Cla
 The key stays on your phone (in the app's local storage). It is never in this repo.
 
 3. Under the key, set **"Ta clé expire le…"** to the key's expiry date. Pote shows a banner 5 days before it expires, and if the key stops working or your credits run out.
-Rough cost: a journal entry or a conversation turn costs about 1–3 cents, and a weekly check-in about 5 cents.
+Rough cost: a conversation turn costs about 1–2 cents, a journal entry about 4–5 cents, and a weekly check-in about 5 cents.
 
 ## 3. Make the voice sound good (1 min)
 
