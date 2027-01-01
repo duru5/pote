@@ -28,7 +28,7 @@ Then in Pote: **Réglages → Voix**, pick it and set the speed.
 
 ## 4. Turn on reminders (optional, 3 min)
 
-A small GitHub Action checks every hour and sends **at most 2 reminders a day** (8h and 18h by default). Tapping one opens a 1–2 minute drill. Half the time the reminder is a real question from a card you're learning.
+A small GitHub Action checks every hour and sends **at most 2 reminders a day** (8h and 18h by default), plus one in the evening if a streak of 2+ days is about to end. Tapping one opens a 1–2 minute drill. Half the time the reminder is a real question from a card you're learning.
 
 1. Open Pote **from the Home Screen icon** (notifications only work in the installed app), go to **Réglages → Rappels**, tap **Activer les rappels** and allow notifications.
 2. Tap **Copier** to copy the code it shows.
@@ -52,7 +52,7 @@ GitHub turns off scheduled workflows after 60 days without commits to the repo. 
 
 ### 4c. Hourly timer (makes the Mot de l'heure and reminders arrive on time)
 
-GitHub's own schedule skips many runs, so a free outside timer starts the job every hour.
+GitHub's own schedule skips many runs (often only 3–5 a day get through). Reminders catch up with the next run, but the hourly word only arrives when a run happens. A free outside timer starts the job every hour.
 
 1. Token that can only start this repo's jobs: **[github.com/settings/personal-access-tokens/new](https://github.com/settings/personal-access-tokens/new)** → name `pote-timer`, expiration 1 year → **Repository access → Only select repositories → pote** → **Repository permissions → Actions → Read and write** → Generate. Copy it.
 2. **[cron-job.org](https://cron-job.org)** → free account → **Create cronjob**:

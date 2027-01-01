@@ -340,7 +340,7 @@ Apply the REAL CONVERSATION RULE and the WHO RULE to everything you write: all e
 reason: 2–8 words in Spanish saying why (shown to the learner, e.g. "tu versión ya estaba bien", "misma lección que c'est pas grave", "traducción más clara").
 ctx_ok: for a mistake card, false if "their sentence" doesn't actually contain what they wrote; true otherwise (and for word cards).
 fr, en: the final French and Spanish for the card (mistake card: fr = correction, en = the one-line why in Spanish). ex, exEn: the final example and its Spanish for a word card, "" for mistake cards. On keep, repeat the card's current values (translated to Spanish if they were in English).
-Word cards you keep or fix get two exercises (all "" for mistake cards and drops). The French that goes in the blank is exactly the card's fr (final form), so it can be checked:
+Word cards you keep or fix get two exercises (all "" for mistake cards and drops). ${FITS}
 - cloze_before, cloze_after, cloze_en: a NEW short everyday sentence (6–14 words, modern spoken Paris French) with the card's fr in it; cloze_before + fr + cloze_after = the whole sentence; cloze_en = its natural Spanish.
 - convo_a, convo_a_en: a short line someone says to the learner (+ Spanish). convo_before, convo_after: the learner's natural reply around the fr (before + fr + after = the reply). convo_en: the reply in Spanish. The situation must make the fr the obvious thing to say.
 - mean_wrong1, mean_wrong2: for the meaning quiz (French shown, pick its Spanish). ${NEAR}
@@ -350,7 +350,7 @@ Mistake cards you keep or fix become a tiny lesson for a learner with almost no 
 - meant: what they were trying to say, in plain Spanish (e.g. "era / fue").
 - rule: one short Spanish line that makes it click, contrasting with what they wrote when useful (e.g. "c'était = era/fue (c' + était). « cette » es «esta», « a » es «tiene»: mismo sonido, palabras distintas.").
 - ex1_fr/ex1_en, ex2_fr/ex2_en: two short everyday sentences (modern spoken Paris French) using fr, with natural Spanish.
-- gap_before, gap_after, gap_en: a NEW short sentence (6–14 words) where fr is exactly what's needed; gap_before + fr + gap_after is the whole sentence; gap_en is its natural Spanish.
+- gap_before, gap_after, gap_en: a NEW short sentence (6–14 words) where fr is exactly what's needed; the same rule about fr fitting letter for letter applies; gap_before + fr + gap_after is the whole sentence; gap_en is its natural Spanish.
 - wrong1, wrong2: two wrong options for that gap. wrong1 = their own mistake if it fits the gap grammatically as a confusion (e.g. "Cette a"), else a typical learner confusion; wrong2 = another plausible confusion. Neither may also be correct.
 - say_en, say_fr: a different short sentence they'd really say (6–12 words) needing fr; say_en (in Spanish) is what they'll be asked to say, say_fr the natural French with fr in it.
 mean_wrong1, mean_wrong2: "" for mistake cards and drops.
@@ -362,13 +362,19 @@ ${list.map(line).join('\n')}${rest}` }],
 
 // Regular read-through of the deck: does each sentence sound like a real conversation, and does the Spanish say who it's about?
 // Only the fields that need it come back, so a clean batch costs almost nothing to answer.
+// The blank is filled with fr exactly as it is, so a verb in the infinitive needs a sentence that takes an infinitive.
+const FITS = `The blank is filled with fr letter for letter, never conjugated or adapted, so the whole sentence must be correct French with fr exactly as it is. When fr is an infinitive, the words before it must take an infinitive: « je vais [galérer] », « j'ai pas envie de [bosser] », « faut pas [avoir la flemme] »; never « j'ai [avoir la flemme] », « on a [galérer] », « je [kiffer] ». When fr starts with se / s', the subject must be il, elle, on, ils, elles or nobody: « il sait [se débrouiller] », « faut [se débrouiller] »; never « je vais [se débrouiller] ». Gender and number must fit too.`;
 const NATURAL = obj({ items: arr(obj({ id: str, reason: str, changes: arr(obj({ field: { type: 'string', enum: NAT_FIELDS }, value: str })) })) });
 export async function naturalCards(list) {
-  const line = c => `- id ${c.id} · ${c.kind === 'fix' ? 'MISTAKE' : 'WORD'} card${['slang', 'kit', 'verbs'].includes(c.src) ? ' · fr, en, ex, exEn LOCKED' : ''} · ${Object.entries(cardFields(c)).map(([k, v]) => `${k}: « ${v.replace(/\s+/g, ' ').slice(0, 260)} »`).join(' · ')}`;
+  // The sentences as the learner will see them once the blank is filled: in pieces, « je » + « kiffer » goes unnoticed.
+  const whole = c => [['cloze', c.drill?.cloze], ['convo', c.drill?.convo], ['gap', c.lesson?.gap]].filter(([, x]) => x)
+    .map(([k, x]) => `\n    ${k} filled in: « ${`${x.before || ''}[${c.fr}]${x.after || ''}`.replace(/\s+/g, ' ').trim()} »`).join('');
+  const line = c => `- id ${c.id} · ${c.kind === 'fix' ? 'MISTAKE' : 'WORD'} card${['slang', 'kit', 'verbs'].includes(c.src) ? ' · fr, en, ex, exEn LOCKED' : ''} · ${Object.entries(cardFields(c)).map(([k, v]) => `${k}: « ${v.replace(/\s+/g, ' ').slice(0, 260)} »`).join(' · ')}${whole(c)}`;
   return (await ask({ feat: 'exercices', effort: 'low', schema: NATURAL, max_tokens: 12000, timeout: 240000,
     messages: [{ role: 'user', content: `Conversation check. Read these flashcards out loud in your head, as a Parisian talking to a friend, and return ONLY the cards with a real problem (an empty list is a good answer). Don't change things that are merely a matter of taste.
 
 Problems to fix:
+0. Broken French, the most serious one: read every "filled in" sentence word by word, with what's in [ ] exactly as written. ${FITS} Fix it by rewriting the words around the blank (and the Spanish), not fr.
 1. Not how people talk: redundant ("Franchement, le resto était super bon, c'est la vérité": « franchement » already says it, so « Franchement, le resto était super bon. »), padded to fit a word in, stiff or bookish, odd word order, a situation nobody would be in, a reply that doesn't answer the line before it.
 2. The French expected doesn't match the Spanish asked: it says more, less or something else than the Spanish.
 3. WHO RULE broken: the learner sees the Spanish and must produce the French, but the Spanish leaves the person open ("van a poder" → « vous allez pouvoir » or « ils vont pouvoir »?) or tu/vous can't be known.

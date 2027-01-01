@@ -347,3 +347,17 @@ body.sheet-open main { padding-bottom: 200px; }
 .say3 + .small { margin-top: 8px; }
 /* v2.4 replies in the Brouillon */
 .thread { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; } .thread .bubble { white-space: pre-wrap; font-size: 15px; overflow-wrap: anywhere; max-width: 92%; }
+
+/* streak, level bar, trends */
+.streak { margin-top: 14px; padding: 16px; } .streak.lit { background: linear-gradient(180deg, #FFF1DF, var(--card) 62%); border-color: #F2D1BA; }
+.streak .flame { font-size: 38px; line-height: 1; } .streak:not(.lit) .flame { opacity: .55; }
+.streak .big-fr { font-size: 26px; } .streak a.plain { color: inherit; text-decoration: none; display: block; margin-top: 14px; }
+.lvlbar .track { display: flex; height: 14px; border-radius: 8px; background: #EFE6D8; overflow: hidden; margin: 6px 0 4px; }
+.lvlbar .track i { display: block; height: 100%; background: #5F82C4; transition: width .4s; } .lvlbar .track i.est { background: #B5C8E8; }
+.trends { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.trends > div { background: rgba(63,94,156,.07); border-radius: 14px; padding: 8px 10px; min-width: 0; }
+.trends b { font-family: var(--serif); font-size: 20px; white-space: nowrap; display: block; line-height: 1.2; } .trends small { display: block; margin-left: 0 !important; } .trends span { display: block; font-size: 11.5px; color: var(--muted); }
+.trends small, .skills small { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-left: 5px; white-space: nowrap; }
+.trends small.up, .skills small.up { color: var(--sauge-ink); } .trends small.down, .skills small.down { color: #A2404F; }
+.skills { margin-top: 14px; } .skills > div { display: flex; align-items: baseline; padding: 5px 0; font-size: 14px; } .skills span { flex: 1; } .skills small { min-width: 52px; text-align: right; }
+.endstreak { font-family: var(--serif); font-size: 22px; font-weight: 600; margin: 10px 0 0; }

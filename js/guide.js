@@ -102,7 +102,7 @@ export const GUIDE = `
 
 <div class="card">
   <h3>🔔 Les rappels</h3>
-  <p style="margin-bottom:0">Máximo <b>2 al día</b>, nunca antes de las 8h ni después de las 21h. Cuando ya practicaste ese día, se detienen. Con <b>Rappels intelligents</b> activado (Réglages, instrucciones en SETUP.md), también se mueven a las horas en que sí contestas, y la mitad te hacen una tarjeta de verdad: « Comment on dit … ? ». ¿Te vas de viaje? <b>Pause</b> en Réglages.</p>
+  <p style="margin-bottom:0">Máximo <b>2 al día</b>, nunca antes de las 8h ni después de las 21h. Si llevas 2 días o más de racha y a las 19h no has practicado, te llega uno más para que no la pierdas 🔥. Cuando ya practicaste ese día, se detienen. Con <b>Rappels intelligents</b> activado (Réglages, instrucciones en SETUP.md), también se mueven a las horas en que sí contestas, y la mitad te hacen una tarjeta de verdad: « Comment on dit … ? ». ¿Te vas de viaje? <b>Pause</b> en Réglages.</p>
 </div>
 
 <div class="card tint-beurre">

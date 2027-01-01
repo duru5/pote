@@ -266,6 +266,8 @@ export function fixVerbCards(textOf) {
 // Sentences nobody would say, or Spanish that doesn't tell who it's about, get rewritten.
 const NAT_EVERY = 30 * DAY;
 export const needsNatural = c => !c.keep && !(c.natAt > Date.now() - NAT_EVERY);
+// Cards whose French is an infinitive or starts with se / s': the ones whose sentences could come out broken (« j'ai avoir la flemme »).
+export const verbish = c => /^(se |s['’])|^(ne pas |en |y )?\p{L}+(er|ir|re)(?!\p{L})/iu.test(String(c.fr || '').trim());
 export const natSnap = c => JSON.stringify([c.fr, c.en, c.ex, c.drill, c.lesson]);
 const PATHS = { fr: ['fr'], en: ['en'], ex: ['ex'], exEn: ['exEn'],
   cloze_before: ['drill', 'cloze', 'before'], cloze_after: ['drill', 'cloze', 'after'], cloze_en: ['drill', 'cloze', 'en'],

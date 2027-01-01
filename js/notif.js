@@ -6,6 +6,7 @@
 // The service worker also gets a "prompt" (a card you're learning) so a notification can ask
 // you something real, e.g. « Comment on dit "I'm down" ? ». That one never leaves the phone.
 import { S, update, today, dueCards } from './store.js';
+import { streak } from './progress.js';
 
 const META = 'pote-meta';           // Cache Storage bucket shared with the service worker
 const RESPOND_WINDOW = 90 * 60000;  // practising within 90 min of a reminder counts as a response
@@ -40,6 +41,16 @@ export function onPractice() {
   schedule(true);
 }
 
+// Can this phone receive notifications, and when did the last one arrive? (Réglages)
+export async function health() {
+  const last = await readMeta('lastpush');
+  if (!('Notification' in window) || !('serviceWorker' in navigator)) return { ok: false, last, why: 'Las notificaciones solo funcionan con la app instalada en la pantalla de inicio.' };
+  if (Notification.permission !== 'granted') return { ok: false, last, why: 'Las notificaciones de Pote están apagadas en este teléfono. Ajustes del iPhone → Notificaciones → Pote.' };
+  const reg = await navigator.serviceWorker.getRegistration(), sub = await reg?.pushManager?.getSubscription();
+  if (!sub) return { ok: false, last, why: 'Este teléfono perdió su conexión con los recordatorios. Toca «Activer les rappels» y copia el código nuevo en GitHub (PUSH_SUBSCRIPTION).' };
+  return { ok: true, last };
+}
+
 // A real question for the next notification: a card you're learning to say.
 async function writePrompt() {
   const c = dueCards().find(c => c.kind !== 'fix' && c.stage === 'prod') || Object.values(S().cards).filter(c => c.kind !== 'fix').sort((a, b) => a.due - b.due)[0];
@@ -53,6 +64,7 @@ export function status() {
     practiced: days, today: today(), due: dueCards().length,
     recv: s.notif?.recv || {}, open: s.notif?.open || {}, paused: !!s.settings.notifPaused,
     wordHour: s.settings.wordNotif !== false, slang: s.settings.slangLevel,
+    streak: streak().n, // for the evening « ta série s'arrête ce soir »
   };
 }
 

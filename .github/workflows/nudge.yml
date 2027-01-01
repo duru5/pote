@@ -6,7 +6,7 @@ name: Nudge
 # GitHub may start scheduled runs late or skip them; the script allows for that.
 on:
   schedule:
-    - cron: '20 * * * *'   # backup only
+    - cron: '7,22,37,52 * * * *'   # GitHub runs only some of these; the first per hour acts
   workflow_dispatch:
     inputs:
       source:

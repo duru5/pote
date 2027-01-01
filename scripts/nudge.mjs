@@ -5,9 +5,10 @@
 //   - the hours you respond to most (tapped it, or practised within 90 min), learned from the app's status gist
 //   - about 1 day in 4, the second slot explores a new hour, so it keeps learning
 // and it stays quiet on days you've already practised. Without POTE_GIST it falls back to 8h and 18h.
+// GitHub skips most scheduled runs, so a reminder whose hour had no run goes out with the next run of the day.
+// From 19h, if you haven't practised and have a streak of 2+ days, one reminder says it ends tonight.
 // Separately, every hour from 7h to 22h it sends the "Mot de l'heure" (same word the app shows),
 // unless it's switched off in Réglages or reminders are paused.
-import * as webpush from 'web-push';
 import { SAY, SLANG, PHRASES } from '../js/content.js';
 import { wordOfHour, FIRST, LAST } from '../js/wordhour.js';
 
@@ -63,6 +64,23 @@ export function plan(status, date) {
   return { slots: picked.sort((a, b) => a - b), explore, scores: Object.fromEntries(hours.map(h => [h, +score(h).toFixed(2)])) };
 }
 
+// ---------- is a reminder due now? `last`: local hour of today's latest earlier run, or -1 if this is the first.
+export const STREAK_FROM = 19, STREAK_TO = 21;
+export function decide({ hour, slots, last, status, date }) {
+  if (status?.paused) return { why: 'Paused from the app.' };
+  const practiced = !!status?.practiced?.includes(date);
+  const yesterday = new Date(Date.parse(date + 'T12:00Z') - 864e5).toISOString().slice(0, 10);
+  const first = h => hour >= h && last < h; // the first run at or after that hour
+  const slot = slots.filter(h => first(h)).pop();
+  const inWindow = hour >= WINDOW[0] && hour <= WINDOW[1];
+  const firstSlot = inWindow && first(slots[0]);
+  if (practiced) return { why: 'Already practised today.', firstSlot };
+  if (hour >= STREAK_FROM && hour <= STREAK_TO && first(STREAK_FROM) && (status?.streak || 0) >= 2 && status.practiced?.includes(yesterday)) return { kind: 'streak', slot: hour, firstSlot };
+  if (slot === undefined || !inWindow) return { why: 'No reminder due.', firstSlot };
+  return { kind: 'nudge', slot: hour, firstSlot };
+}
+export const streakMessage = n => ({ body: `🔥 Ta série de ${n} jours s'arrête ce soir. 2 minutes et elle continue.`, url: './#/session/2', tag: 'pote-streak', kind: 'streak' });
+
 // ---------- what to say
 const pick = a => a[Math.floor(Math.random() * a.length)];
 function message(hour, status, isLast) {
@@ -99,15 +117,15 @@ async function runCreated() {
   try { if (env.GITHUB_TOKEN && env.GITHUB_RUN_ID) { const r = await ghApi(`/actions/runs/${env.GITHUB_RUN_ID}`); if (r.ok) return Date.parse((await r.json()).created_at); } } catch {}
   return Date.now();
 }
-async function earlierRunThisHour(slotMs) {
-  if (!env.GITHUB_TOKEN || !env.GITHUB_REPOSITORY) return false;
+// Start times of the runs before this one since `since` (ms); null if GitHub doesn't say.
+async function earlierRuns(since) {
+  if (!env.GITHUB_TOKEN || !env.GITHUB_REPOSITORY) return [];
   try {
-    const since = new Date(slotMs + OFFSET).toISOString().slice(0, 19) + 'Z';
-    const r = await ghApi(`/actions/workflows/nudge.yml/runs?per_page=30&created=%3E%3D${since}`);
-    if (!r.ok) { console.log('runs api', r.status); return false; }
+    const r = await ghApi(`/actions/workflows/nudge.yml/runs?per_page=100&created=%3E%3D${new Date(since).toISOString().slice(0, 19)}Z`);
+    if (!r.ok) { console.log('runs api', r.status); return null; }
     const mine = +env.GITHUB_RUN_ID;
-    return (await r.json()).workflow_runs.some(x => x.id < mine && Math.floor((Date.parse(x.created_at) - OFFSET) / 36e5) * 36e5 === slotMs && !['failure', 'cancelled', 'startup_failure'].includes(x.conclusion));
-  } catch (e) { console.log('runs api error', e.message); return false; }
+    return (await r.json()).workflow_runs.filter(x => x.id < mine && !['failure', 'cancelled', 'startup_failure'].includes(x.conclusion)).map(x => Date.parse(x.created_at));
+  } catch (e) { console.log('runs api error', e.message); return null; }
 }
 
 // ---------- main
@@ -118,12 +136,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // A run belongs to the hour it was created in (it may start a few minutes later).
   const slotMs = Math.floor((await runCreated() - OFFSET) / 36e5) * 36e5;
   const { date, hour } = localParts(tz, new Date(FORCE ? Date.now() : slotMs + OFFSET));
-  if (!FORCE && await earlierRunThisHour(slotMs)) { console.log('An earlier run already handled this hour. Quiet.'); process.exit(0); }
+  const before = FORCE ? [] : await earlierRuns(slotMs - hour * 36e5);
+  if (before?.some(t => t >= slotMs)) { console.log('An earlier run already handled this hour. Quiet.'); process.exit(0); }
+  // If GitHub can't list the runs, only remind exactly on the hour: better one missed than the same one repeated.
+  const last = before ? Math.max(-1, ...before.map(t => localParts(tz, new Date(t))).filter(x => x.date === date).map(x => x.hour)) : hour - 1;
   const p = plan(status, date);
   const practicedToday = !!status?.practiced?.includes(date);
   const stale = status ? Math.round((Date.now() - status.updated) / 36e5) : null;
   console.log(JSON.stringify({ date, hour, tz, slots: p.slots, explore: p.explore, practicedToday, paused: !!status?.paused, statusAgeHours: stale, scores: p.scores }));
 
+  const webpush = await import('web-push').then(m => m.default || m);
   webpush.setVapidDetails(env.VAPID_SUBJECT || 'mailto:pote-app@example.com', env.VAPID_PUBLIC, env.VAPID_PRIVATE);
   const send = (n, ttl) => webpush.sendNotification(JSON.parse(env.PUSH_SUBSCRIPTION), JSON.stringify({ title: 'Pote', ...n }), { TTL: ttl });
 
@@ -134,16 +156,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log('word:', w.fr);
   } else console.log('No word this hour.');
 
-  // 2) Reminder, on today's reminder hours only.
-  let why = '';
-  if (!FORCE) {
-    const key = hour === p.slots[0] ? keyNotice(date) : null;
-    if (!p.slots.includes(hour)) why = 'Not a reminder hour.';
-    else if (status?.paused) why = 'Paused from the app.';
-    else if (practicedToday && !key) why = 'Already practised today.';
-  }
-  if (why) { console.log(why, 'No reminder.'); process.exit(0); }
-  const n = (hour === p.slots[0] || FORCE ? keyNotice(date) : null) || { ...message(hour, status, hour === p.slots[p.slots.length - 1]), kind: 'nudge' };
+  // 2) Reminder: today's hours (late if GitHub skipped them), or the streak in the evening.
+  const d = FORCE ? { kind: 'nudge', firstSlot: true } : decide({ hour, slots: p.slots, last, status, date });
+  const key = d.firstSlot && !status?.paused ? keyNotice(date) : null;
+  if (d.why && !key) { console.log(d.why, 'No reminder.'); process.exit(0); }
+  const n = key || (d.kind === 'streak' ? streakMessage(status.streak) : { ...message(hour, status, hour >= p.slots[p.slots.length - 1]), kind: 'nudge' });
   await send({ slot: hour, ...n }, 3600);
   console.log('sent:', n.body);
 }

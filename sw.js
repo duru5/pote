@@ -1,6 +1,6 @@
 // Offline cache + push notifications. Bump VERSION on every deploy.
-const VERSION = 'pote-v2.4.3';
-const CORE = ['./', 'index.html', 'styles.css?v=29', 'manifest.webmanifest', 'js/app.js?v=29', 'js/content.js', 'js/store.js', 'js/ai.js', 'js/speech.js', 'js/config.js', 'js/guide.js', 'js/gloss.js', 'js/verbs.js', 'js/petits.js', 'js/reel.js', 'js/dialogues.js', 'js/ecoute.js', 'js/notif.js', 'js/daily.js', 'js/wordhour.js', 'js/bases.js',
+const VERSION = 'pote-v2.5.0';
+const CORE = ['./', 'index.html', 'styles.css?v=30', 'manifest.webmanifest', 'js/app.js?v=30', 'js/content.js', 'js/store.js', 'js/progress.js', 'js/ai.js', 'js/speech.js', 'js/config.js', 'js/guide.js', 'js/gloss.js', 'js/verbs.js', 'js/petits.js', 'js/reel.js', 'js/dialogues.js', 'js/ecoute.js', 'js/notif.js', 'js/daily.js', 'js/wordhour.js', 'js/bases.js',
   'vendor/anthropic-sdk.mjs', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -62,10 +62,14 @@ self.addEventListener('push', e => {
     }
     // The hourly word isn't a reminder: keep it out of the "which hours do you respond to" stats.
     if (data.kind !== 'word') await logEvent({ type: 'recv', slot: data.slot, ts: Date.now() }).catch(() => {});
+    await meta('lastpush', Date.now()).catch(() => {});
+    // A notification with the same tag replaces the old one without a sound on iPhone: clear the old one and use a new tag.
+    const kind = data.tag || 'pote-nudge';
+    try { for (const n of await self.registration.getNotifications()) if ((n.tag || '').startsWith(kind)) n.close(); } catch {}
     await self.registration.showNotification(data.title || 'Pote', {
       body: data.body || 'T\'as 2 minutes ?',
       icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
-      data: { url: data.url || './#/session/2', slot: data.slot, kind: data.kind }, tag: data.tag || 'pote-nudge',
+      data: { url: data.url || './#/session/2', slot: data.slot, kind: data.kind }, tag: `${kind}-${Date.now()}`,
     });
   })());
 });

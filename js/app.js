@@ -15,6 +15,7 @@ import * as petits from './petits.js';
 import { REEL, pickSet as pickReel } from './reel.js';
 import { wordOfHour, localNow, FIRST as WH_FIRST, LAST as WH_LAST } from './wordhour.js';
 import * as bases from './bases.js';
+import * as prog from './progress.js';
 
 const app = document.getElementById('app');
 const tabs = document.getElementById('tabs');
@@ -140,14 +141,14 @@ function viewHome() {
   const w = wordNow(); homeSlot = slotKey();
   const nextWord = h >= WH_LAST || h < WH_FIRST ? `prochain à ${WH_FIRST}h` : `prochain à ${h + 1}h`;
   const due = st.dueCards().length;
-  const week = st.weekDays();
   const bilanDue = st.bilanDue();
   render(`
     <div class="row between"><div class="tricolore"></div><div class="row" style="gap:8px;margin-top:-14px">${quietBtn()}<a href="#/settings" class="icon-btn" aria-label="Réglages">${I.gear}</a></div></div>
     <div class="row between"><div class="tiny">${JOURS[d.getDay()]} ${d.getDate()} ${MOIS[d.getMonth()]}</div><a class="chip ciel" href="#/me" style="text-decoration:none">Niveau ${esc(st.currentCefr() || '?')}</a></div>
     <h1 style="margin-top:4px">${hello}${name}.</h1>
+    ${streakCard()}
     ${bilanPrompt()}
-    <p class="muted" style="margin:6px 0 0">T'as combien de temps ?</p>
+    <div class="row between" style="margin:6px 0 0"><span class="muted">T'as combien de temps ?</span><span class="small muted">${due ? `${due} carte${due > 1 ? 's' : ''} à revoir` : 'Rien à revoir'}</span></div>
     <div class="times">
       <button class="time t2" data-go="#/session/2"><b>2</b><span>min · vite fait</span></button>
       <button class="time t5" data-go="#/session/5"><b>5</b><span>min · tranquille</span></button>
@@ -178,11 +179,6 @@ function viewHome() {
     <div class="card" id="basesrow" style="padding:4px 14px;margin-top:14px"></div>
     ${cleanupNote()}
 
-    <div class="card" style="margin-top:14px">
-      <div class="row between"><b>Cette semaine</b><span class="small muted">${due ? `${due} carte${due > 1 ? 's' : ''} à revoir` : 'Rien à revoir'}</span></div>
-      <div class="week">${week.map((x, i) => `<div class="d">${'DLMMJVS'[x.d.getDay()]}<div class="dot ${x.n ? 'l' + Math.min(3, Math.ceil(x.n / 4)) : ''} ${i === 6 ? 'today' : ''}">${x.n || ''}</div></div>`).join('')}</div>
-      <p class="small muted" style="margin:10px 0 0">Pas de série à tenir. Reviens quand t'as 2 minutes.</p>
-    </div>
     ${S().flags?.guideSeen ? '' : `<div class="card tint-lavande"><b>Nouveau ici ? 👋</b><p class="small" style="margin:4px 0 10px">2 minutes pour comprendre comment tirer le max de Pote.</p><a class="btn small" href="#/guide">Lire le guide</a></div>`}
     ${ai.hasKey() ? '' : `<div class="card tint-sauge"><b>Branche ton pote</b><p class="small" style="margin:4px 0 10px">Les cartes, l'écoute et les lectures marchent déjà. Pour les corrections, le journal et les conversations, ajoute une clé API Claude.</p><a class="btn small" href="#/settings">Réglages</a></div>`}
   `, 'home');
@@ -201,6 +197,28 @@ function viewHome() {
     if (hw.value.trim().length < 3) { hw.focus(); return toast('Écris quelque chose d\'abord !'); }
     location.hash = '#/journal/envoyer';
   };
+}
+
+// Streak, the bar towards your goal and this week's trends: first thing on Aujourd'hui.
+const jours = n => `${n} jour${n > 1 ? 's' : ''}`;
+const delta = (d, unit = '') => d === null || Number.isNaN(d) ? '' : `<small class="${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d > 0 ? '↑ +' : d < 0 ? '↓ ' : '= '}${d === 0 ? '' : d}${d === 0 ? '' : unit}</small>`;
+function levelBar(L) {
+  if (!L.cur) return `<div class="lvlbar"><div class="row between"><b>Objectif ${esc(L.goal)}</b><a class="small" href="#/bilan">Mesurer mon niveau</a></div><div class="track"></div></div>`;
+  return `<div class="lvlbar"><div class="row between"><b>${L.reached ? `🎉 ${esc(L.goal)} atteint` : `Objectif ${esc(L.goal)}`}</b><span class="small"><b>${L.solid + L.extra} %</b></span></div>
+    <div class="track" role="img" aria-label="${L.solid} % mesuré, ${L.extra} % estimé, vers ${esc(L.goal)}"><i style="width:${L.solid}%"></i><i class="est" style="width:${L.extra}%"></i></div>
+    <div class="row between small muted"><span>${esc(L.from)}</span><span>t'es à ${esc(L.cur)}</span><span>${esc(L.goal)}</span></div></div>`;
+}
+function trendTiles(T = prog.trends()) {
+  const tile = (v, l, d, unit) => `<div><b>${v}</b>${delta(d, unit)}<span>${l}</span></div>`;
+  return `<div class="trends">${tile(T.pct === null ? '–' : T.pct + ' %', 'bonnes réponses', T.pct === null || T.pct0 === null ? null : T.pct - T.pct0, ' pts')}${tile(T.n, 'réponses', T.n0 ? T.n - T.n0 : null)}${tile(T.mins, 'minutes', T.mins0 ? T.mins - T.mins0 : null)}</div>`;
+}
+function streakCard() {
+  const k = prog.streak(), week = st.weekDays(), any = k.best > 0;
+  const say = k.doneToday ? (k.n >= k.best && k.n > 2 ? "C'est ton record. À demain !" : "C'est fait pour aujourd'hui. À demain !") : k.n ? "Fais 2 minutes aujourd'hui pour la garder." : any ? 'On repart : 2 minutes et ta série commence.' : '2 minutes et ta série commence.';
+  return `<div class="card streak ${k.doneToday ? 'lit' : ''}" id="streak">
+    <div class="row"><span class="flame">${k.n ? '🔥' : '✨'}</span><div style="flex:1"><div class="big-fr">${k.n ? jours(k.n) + (k.n > 1 ? ' de suite' : '') : 'Ta série'}</div><div class="small muted">${say}</div></div>${any ? `<span class="small muted" style="text-align:right">record<br><b>${k.best}</b></span>` : ''}</div>
+    <div class="week">${week.map((x, i) => `<div class="d">${'DLMMJVS'[x.d.getDay()]}<div class="dot ${x.n ? 'l' + Math.min(3, Math.ceil(x.n / 4)) : ''} ${i === 6 ? 'today' : ''}">${x.n ? '✓' : ''}</div></div>`).join('')}</div>
+    <a href="#/me" class="plain">${levelBar(prog.level())}${trendTiles()}<div class="small muted" style="margin-top:6px">7 derniers jours, comparés aux 7 d'avant</div></a></div>`;
 }
 
 // ================= SESSIONS (micro-drills)
@@ -334,6 +352,7 @@ function viewSession(mins, only) {
         <div class="tricolore" style="margin:0 auto 18px"></div>
         <h1>Bravo <em class="fancy">!</em></h1>
         <p class="muted">${items.length} activités · ${msg}</p>
+        ${(k => k.n ? `<p class="endstreak">🔥 ${jours(k.n)}${k.n > 1 ? ' de suite' : ''}</p>` : '')(prog.streak())}
         <div style="margin:22px auto">${ring(Math.round(score / items.length * 100), 110)}</div>
         <div class="stack" style="max-width:300px;margin:0 auto">
           <button class="btn block" id="again">Encore ${mins} min</button>
@@ -1805,9 +1824,14 @@ function bindCharts() {
 }
 function levelCard(s) {
   const cur = st.currentCefr(), n = gloss.levelNum(cur), mode = s.settings.gloss || 'auto';
-  const r = gloss.remaining(n), nxt = gloss.remaining(n + 1);
+  const r = gloss.remaining(n), nxt = gloss.remaining(n + 1), L = prog.level(), H = prog.history(), K = prog.skills();
   return `<div class="card">
     <div class="row between"><b>Ton niveau</b><span class="small muted">${cur ? esc(cur) : 'Pas encore mesuré'}</span></div>
+    <div style="margin-top:12px">${levelBar(L)}</div>
+    ${L.cur ? `<p class="small muted" style="margin:8px 0 0" data-nogloss>Lo oscuro es lo que midió tu último Bilan. ${L.extra ? `Lo claro es una estimación por tus ${L.right} aciertos desde entonces; el próximo Bilan lo confirma o lo corrige.` : 'Lo claro irá creciendo con tus aciertos hasta el próximo Bilan.'}${L.when ? ` A este ritmo llegas a ${esc(L.goal)} en unas <b>${L.when} semana${L.when > 1 ? 's' : ''}</b>.` : ''}</p>` : ''}
+    <label class="row between small" style="margin-top:10px"><span>Ton objectif</span><select id="goal" style="width:auto;padding:8px 12px">${prog.GOALS.map(g => `<option ${g === L.goal ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
+    ${H.length > 1 ? `<div class="chart-title">Ton niveau, bilan après bilan</div><div class="weekbars" id="lvlhist">${H.map(x => `<div class="wb"><div class="col" style="height:${Math.round(12 + x.p / Math.max(...H.map(y => y.p)) * 58)}px;background:#7C9CD6"></div><b>${esc(x.cefr)}</b><span>${new Date(x.t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</span></div>`).join('')}</div>` : ''}
+    ${K.length ? `<div class="skills">${K.map(k => `<div><span>${esc(k.l)}</span><b>${k.v}</b>${delta(k.d)}</div>`).join('')}</div>` : ''}
     <div class="ladder">${LADDER.map((l, i) => `<div class="${i + 1 < n ? 'past' : i + 1 === n && cur ? 'now' : ''}"><span>${l}</span></div>`).join('')}</div>
     <p class="small muted" style="margin:10px 0 0" data-nogloss>Tu nivel viene de <b>Le Bilan</b>, el check-in semanal (~8 min).
       ${mode === 'auto' ? `Subtítulos en español visibles: <b>${r.now}</b>${n < 4 ? `; en ${LADDER[n]} bajan a ${nxt.now}` : ''}.` : mode === 'always' ? 'Subtítulos en español: siempre.' : 'Subtítulos en español: apagados.'}</p>
@@ -1823,6 +1847,7 @@ function viewMe() {
     <div class="row between"><div class="tricolore"></div><a href="#/settings" class="icon-btn" aria-label="Réglages" style="margin-top:-14px">${I.gear}</a></div>
     <h1>Moi</h1>
     ${levelCard(s)}
+    <div class="card"><div class="row between"><b>🔥 Ta série</b><span class="small muted">record : ${jours(prog.streak().best)}</span></div><div class="big-fr" style="margin:6px 0 10px">${jours(prog.streak().n)}</div>${trendTiles()}<div class="small muted" style="margin-top:6px">7 derniers jours, comparés aux 7 d'avant</div></div>
     <div class="grid2" style="margin:0 0 14px">
       <div class="card flat tint-peche" style="margin:0"><div class="tiny">Cartes</div><div class="big-fr">${Object.keys(s.cards).length}</div></div>
       <div class="card flat tint-sauge" style="margin:0"><div class="tiny">Activités</div><div class="big-fr">${total}</div></div>
@@ -1848,6 +1873,7 @@ function viewMe() {
         <div class="card flat tint-rose" style="margin:0;padding:10px"><div class="tiny">Erreurs</div><div class="big-fr">${d.fix}</div></div></div>
       <p class="small muted" style="margin:10px 0 0">${d.due} à revoir · ${d.solid} solides (3 sem.+) · ${s.journal.length} brouillons · ${s.convos.length} conversations</p>`)(st.deckStats())}</div>
   `, 'me');
+  $('#goal').onchange = e => { update(x => { x.settings.goal = e.target.value; }); viewMe(); };
   bindCharts();
 }
 
@@ -1905,6 +1931,7 @@ function viewSettings() {
           <label class="small row" style="gap:6px;align-items:center"><input type="checkbox" id="wnotif" ${s.wordNotif === false ? '' : 'checked'} style="width:auto"> Mot de l'heure (7h–22h)</label></div>
         <div id="ghout" class="small" style="margin-top:8px">${S().gistId ? `Gist : <code>${esc(S().gistId)}</code>${S().lastSync ? ` · synchro ${new Date(S().lastSync).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` : ''}</div>
         ${notifStats()}
+        <div id="nhealth" class="small" style="margin-top:8px" data-nogloss></div>
       </div>
     </div>
     <div class="card">
@@ -1960,6 +1987,7 @@ function viewSettings() {
     try { const r = await ai.testKey(); $('#testres').innerHTML = `<span class="check">✓</span> ${esc(r)}`; }
     catch (e) { $('#testres').innerHTML = `<span style="color:var(--framboise)">${esc(e.message === 'NO_KEY' ? 'Colle ta clé d\'abord.' : e.message)}</span>`; }
   };
+  notif.health().then(h => { const el = $('#nhealth'); if (el) el.innerHTML = h.ok ? `✓ Este teléfono puede recibir notificaciones. ${h.last ? `Última recibida: ${new Date(h.last).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.` : 'Todavía no registra ninguna (empieza a contar desde la v2.5).'}` : `<span style="color:var(--framboise)">${esc(h.why)}</span>`; }).catch(() => {});
   $('#notif').onclick = async () => {
     try {
       const perm = await Notification.requestPermission();
@@ -2112,6 +2140,8 @@ st.migrateCards(byId); st.backfillContext(); st.refreshFromContent(byId); st.res
 if (!S().flags?.fsAdded) update(s => { if (s.verbTenses && !s.verbTenses.includes('fs')) s.verbTenses = [...s.verbTenses, 'fs']; s.flags = { ...(s.flags || {}), fsAdded: 1 }; });
 // v2.4: same for the imparfait and the conditionnel.
 if (!S().flags?.impAdded) update(s => { if (s.verbTenses) s.verbTenses = [...new Set([...s.verbTenses, 'imp', 'cd'])]; s.flags = { ...(s.flags || {}), impAdded: 1 }; });
+// v2.5: the conversation check now sees broken verbs in the blanks, so cards at risk are read again now, not in a month.
+if (!S().flags?.verbFit) update(s => { let n = 0; for (const c of Object.values(s.cards)) if ((c.drill || c.lesson) && st.verbish(c)) { delete c.natAt; n++; } s.flags = { ...(s.flags || {}), verbFit: 1 }; if (n) delete s.flags.natDay; });
 st.fixVerbCards(id => { const x = verbOfCard(id); if (!x) return null; const y = sentence(x.v, x.i, x.t); return { en: spanish(x.v, x.i, x.t), ex: y.fr, exEn: y.es }; });
 // Every card that didn't come from a curated list gets checked once by Pote (in the background,
 // in batches): junk is removed, weak cards rewritten, and mistake cards get a fill-the-blank sentence.
