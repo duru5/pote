@@ -110,9 +110,7 @@ input[type=range] { width: 100%; accent-color: var(--bleu); }
 .week { display: flex; justify-content: space-between; margin-top: 12px; }
 .week .d { text-align: center; font-size: 11px; color: var(--muted); width: 34px; }
 .week .dot { width: 30px; height: 30px; border-radius: 50%; margin: 4px auto 0; background: #F1EADF; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--muted); }
-.week .dot.l1 { background: var(--sauge); color: var(--sauge-ink); }
-.week .dot.l2 { background: #BFDCC3; color: var(--sauge-ink); }
-.week .dot.l3 { background: #8EC29A; color: #fff; }
+.week .dot.done { background: #BFDCC3; color: var(--sauge-ink); }
 .week .dot.today { box-shadow: 0 0 0 2px var(--ink); }
 
 /* flash/drill */

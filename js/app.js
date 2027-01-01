@@ -46,13 +46,32 @@ function toast(msg) {
 }
 function render(html, tab) {
   stopSpeaking();
-  app.innerHTML = `<div class="fade-in">${html}</div>`;
-  window.scrollTo(0, 0);
+  app.innerHTML = `<div class="${still ? '' : 'fade-in'}">${html}</div>`;
+  if (!still) window.scrollTo(0, 0);
   setTab(tab);
+}
+// Redraw the page you're on without moving it: no jump to the top, no fade.
+let still = false;
+function inPlace(draw) {
+  const y = window.scrollY;
+  app.style.minHeight = app.offsetHeight + 'px'; // the page must not shrink for a moment, or the scroll is lost
+  still = true;
+  try { draw(); } finally { still = false; }
+  window.scrollTo(0, y);
+  requestAnimationFrame(() => { app.style.minHeight = ''; });
+}
+// Background work (cards reread, story ready, signal back…) has something new for the home screen. It waits while
+// you're scrolled down, touching the screen or writing, and shows up once you're back at the top.
+let homeTimer = 0;
+const homeBusy = () => window.scrollY > 40 || Date.now() - lastTouch < 1200 || !!document.activeElement?.matches('#app textarea, #app input, #app select');
+function refreshHome() {
+  clearTimeout(homeTimer);
+  if (location.hash.replace(/^#\/?/, '')) return; // drawn fresh the next time it opens
+  if (homeBusy()) homeTimer = setTimeout(refreshHome, 1000); else inPlace(viewHome);
 }
 // Active minutes per day, for the progress dashboard.
 let lastTouch = Date.now();
-['pointerdown', 'keydown', 'scroll'].forEach(ev => document.addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true }));
+['pointerdown', 'touchmove', 'keydown', 'scroll'].forEach(ev => document.addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true }));
 setInterval(() => {
   if (document.visibilityState !== 'visible' || Date.now() - lastTouch > 120000) return;
   update(s => { s.mins = s.mins || {}; const d = today(); s.mins[d] = Math.round(((s.mins[d] || 0) + 0.5) * 10) / 10; });
@@ -129,7 +148,7 @@ let homeSlot = '';
 const slotKey = () => { const w = wordNow(); return w.slot.date + w.slot.hour; };
 // Back on screen with the home page open and a new hour: show the new word.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && !location.hash.replace(/^#\/?/, '') && homeSlot && homeSlot !== slotKey() && !$('#hw')?.matches(':focus')) viewHome();
+  if (document.visibilityState === 'visible' && !location.hash.replace(/^#\/?/, '') && homeSlot && homeSlot !== slotKey() && !$('#hw')?.matches(':focus')) inPlace(viewHome);
 });
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -184,9 +203,9 @@ function viewHome() {
   `, 'home');
   $$('[data-go]').forEach(b => b.onclick = () => location.hash = b.dataset.go);
   const { slot, ...card } = w;
-  const add = $('#addwod'); if (add) add.onclick = () => { st.addCard(card); toast('Ajouté à ton deck'); viewHome(); };
+  const add = $('#addwod'); if (add) add.onclick = () => { st.addCard(card); toast('Ajouté à ton deck'); inPlace(viewHome); };
   const bl = $('#bilanlater'); if (bl) bl.onclick = () => { localStorage.poteBilanSnooze = Date.now(); $('#bilanask').remove(); };
-  const undo = $('#undowod'); if (undo) undo.onclick = () => { st.removeCard(w.id); toast('Retiré'); viewHome(); };
+  const undo = $('#undowod'); if (undo) undo.onclick = () => { st.removeCard(w.id); toast('Retiré'); inPlace(viewHome); };
   const bs = bases.stats();
   $('#basesrow').innerHTML = `<div class="list-row" data-go="#/bases"><div class="ico" style="background:var(--sauge)">🧱</div><div class="meta"><b>Les bases · niveau ${bs.lvl + 1}/${bases.TIERS.length}</b><span>${esc(bs.name)} · ${bs.known}/${bs.total} sus</span></div><span class="small muted">3 min</span></div>`;
   $('#basesrow [data-go]').onclick = () => location.hash = '#/bases';
@@ -217,7 +236,7 @@ function streakCard() {
   const say = k.doneToday ? (k.n >= k.best && k.n > 2 ? "C'est ton record. À demain !" : "C'est fait pour aujourd'hui. À demain !") : k.n ? "Fais 2 minutes aujourd'hui pour la garder." : any ? 'On repart : 2 minutes et ta série commence.' : '2 minutes et ta série commence.';
   return `<div class="card streak ${k.doneToday ? 'lit' : ''}" id="streak">
     <div class="row"><span class="flame">${k.n ? '🔥' : '✨'}</span><div style="flex:1"><div class="big-fr">${k.n ? jours(k.n) + (k.n > 1 ? ' de suite' : '') : 'Ta série'}</div><div class="small muted">${say}</div></div>${any ? `<span class="small muted" style="text-align:right">record<br><b>${k.best}</b></span>` : ''}</div>
-    <div class="week">${week.map((x, i) => `<div class="d">${'DLMMJVS'[x.d.getDay()]}<div class="dot ${x.n ? 'l' + Math.min(3, Math.ceil(x.n / 4)) : ''} ${i === 6 ? 'today' : ''}">${x.n ? '✓' : ''}</div></div>`).join('')}</div>
+    <div class="week">${week.map((x, i) => `<div class="d">${'DLMMJVS'[x.d.getDay()]}<div class="dot ${x.n ? 'done' : ''} ${i === 6 ? 'today' : ''}">${x.n ? '✓' : ''}</div></div>`).join('')}</div>
     <a href="#/me" class="plain">${levelBar(prog.level())}${trendTiles()}<div class="small muted" style="margin-top:6px">7 derniers jours, comparés aux 7 d'avant</div></a></div>`;
 }
 
@@ -881,7 +900,7 @@ async function doBackup() {
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); }
     update(x => { x.lastBackup = Date.now(); });
     toast('Sauvegardé ✓');
-    refreshHome();
+    if (!location.hash.replace(/^#\/?/, '')) inPlace(viewHome); // you tapped it, so right away
   } catch (e) { if (e.name !== 'AbortError') toast('Sauvegarde impossible : ' + e.message); }
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-backup]')) doBackup(); });
@@ -2074,7 +2093,7 @@ async function gradeBilanPayload(P) {
 
 // Grades journal entries and check-ins that were saved while offline.
 let queueBusy = false, bilanGrading = 0, bilanGradingSince = 0;
-const refreshBilanPage = () => { const m = location.hash.match(/^#\/bilan\/(\d+)$/); if (m) viewBilanResult(m[1]); };
+const refreshBilanPage = () => { const m = location.hash.match(/^#\/bilan\/(\d+)$/); if (m) inPlace(() => viewBilanResult(m[1])); };
 async function processQueue(loud = false) {
   if (queueBusy || !ai.online() || !ai.hasKey()) return;
   queueBusy = true;
@@ -2101,7 +2120,7 @@ async function processQueue(loud = false) {
       } finally { bilanGrading = 0; refreshBilanPage(); }
     }
   } finally { queueBusy = false; }
-  if (done) { toast(`✓ ${done} correction${done > 1 ? 's' : ''} prête${done > 1 ? 's' : ''}`); if (/^(#\/?|#\/journal)?$/.test(location.hash)) route(); }
+  if (done) { toast(`✓ ${done} correction${done > 1 ? 's' : ''} prête${done > 1 ? 's' : ''}`); refreshHome(); if (location.hash === '#/journal' && !$('#txt')?.matches(':focus')) inPlace(route); }
 }
 
 // ================= ROUTER
@@ -2158,7 +2177,7 @@ function reviewDeck(only) {
   const ids = new Set(todo.map(c => c.id)), others = all.filter(c => !ids.has(c.id));
   reviewing = ai.reviewCards(todo, others).then(items => {
     const log = st.applyReview(todo, items);
-    if ((log.removed.length || log.changed.length) && (location.hash || '#/') === '#/') viewHome();
+    if (log.removed.length || log.changed.length) refreshHome();
     if (S().flags?.reviewErr) update(s => { delete s.flags.reviewErr; });
     if (Object.values(S().cards).some(needsReview)) setTimeout(() => reviewDeck(), 1500); else setTimeout(() => naturalDeck(), 2000);
   }).catch(e => { update(s => { s.flags = { ...(s.flags || {}), reviewErr: { at: Date.now(), msg: String(e.message || e).slice(0, 200) } }; }); })
@@ -2176,7 +2195,7 @@ function spanishDeck() {
     st.applySpanish(todo, items);
     if (S().flags?.esErr) update(s => { delete s.flags.esErr; });
     if (Object.values(S().cards).some(st.needsSpanish)) setTimeout(() => spanishDeck(), 1000);
-    else if ((location.hash || '#/') === '#/') viewHome();
+    else refreshHome();
   }).catch(e => { update(s => { s.flags = { ...(s.flags || {}), esErr: String(e.message || e).slice(0, 160) }; }); })
     .finally(() => { esBusy = null; });
   return esBusy;
@@ -2208,12 +2227,11 @@ function naturalDeck() {
 }
 setTimeout(() => naturalDeck(), 8000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => naturalDeck(), 8000); });
-daily.ensure().then(e => { if (e && (location.hash || '#/') === '#/') viewHome(); }).catch(() => {});
+daily.ensure().then(e => { if (e) refreshHome(); }).catch(() => {});
 st.onTick(() => notif.onPractice());
 notif.sync().catch(() => {});
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') notif.sync().catch(() => {}); });
 window.addEventListener('hashchange', route);
-const refreshHome = () => { if (!location.hash || location.hash === '#/') viewHome(); };
 window.addEventListener('online', () => { refreshHome(); processQueue(); spanishDeck(); reviewDeck(); });
 window.addEventListener('offline', refreshHome);
 route();
@@ -2274,7 +2292,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     // Right after « Chercher une mise à jour » this page already runs the new files: just let the new worker take over.
     if (Date.now() - (+sessionStorage.poteJustUpdated || 0) < 120e3) return;
     updatePending = true;
-    if (atHome() || document.hidden) applyUpdate(); else updateBar();
+    if (document.hidden || (atHome() && !homeBusy())) applyUpdate(); else updateBar();
   });
   addEventListener('hashchange', () => { if (updatePending && atHome()) applyUpdate(); });
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
