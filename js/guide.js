@@ -4,7 +4,7 @@ export const GUIDE = `
   <div class="tiny">Bienvenue</div>
   <h2 style="margin-top:6px">¡Salut! Soy <em class="fancy">Pote</em>.</h2>
   <p>Piensa en mí como el amigo parisino que te manda una palabra a la hora de la comida, corrige tu francés desordenado sin juzgarte y te deja ensayar conversaciones incómodas antes de que pasen de verdad.</p>
-  <p style="margin-bottom:0">La idea es <b>poquito y seguido</b>. Dos minutos en la fila del café le ganan a una hora heroica el domingo. Sin rachas, sin culpa. <i>Tranquille.</i></p>
+  <p style="margin-bottom:0">La idea es <b>poquito y seguido</b>. Dos minutos en la fila del café le ganan a una hora heroica el domingo. Cuida tu racha 🔥 y tu meta de minutos, sin culpa si un día no se puede. <i>Tranquille.</i></p>
 </div>
 
 <div class="card">
@@ -37,6 +37,7 @@ export const GUIDE = `
     <li><b>Les bases</b>: las ~170 palabras de todos los días que lees sin problema pero no encuentras al hablar (<i>dimanche, juillet, soixante-dix</i>). Las nuevas empiezan con opción múltiple y luego las escribes. Cinco niveles; el siguiente se abre cuando la mayoría del tuyo está sólido. También está solito desde la pantalla de inicio.</li>
   </ul>
   <p class="small"><b>🔇 Modo silencioso:</b> el botón de bocina arriba en casi todas las pantallas. Pote deja de hablar y los ejercicios de escucha se cambian por otros sin sonido. Tócalo otra vez para el sonido.</p>
+  <p class="small"><b>⏱ Minutos del día:</b> el círculo del inicio muestra cuánto has practicado hoy. Cambia la meta en <i>Moi</i>. Solo cuenta el tiempo entre un toque y el siguiente dentro de un ejercicio, una lectura o un texto: dejar la app abierta, bloquear el teléfono o irte a la mitad no suma. Un clip de Écoute suma hasta 3 minutos cuando anotas lo que entendiste.</p>
   <p class="small"><b>Mot de l'heure:</b> una palabra nueva cada hora de 7h a 22h, con notificación (se apaga en Réglages → Rappels intelligents).</p>
 </div>
 

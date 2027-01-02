@@ -16,6 +16,7 @@ import { REEL, pickSet as pickReel } from './reel.js';
 import { wordOfHour, localNow, FIRST as WH_FIRST, LAST as WH_LAST } from './wordhour.js';
 import * as bases from './bases.js';
 import * as prog from './progress.js';
+import * as mn from './minutes.js';
 
 const app = document.getElementById('app');
 const tabs = document.getElementById('tabs');
@@ -69,13 +70,28 @@ function refreshHome() {
   if (location.hash.replace(/^#\/?/, '')) return; // drawn fresh the next time it opens
   if (homeBusy()) homeTimer = setTimeout(refreshHome, 1000); else inPlace(viewHome);
 }
-// Active minutes per day, for the progress dashboard.
 let lastTouch = Date.now();
 ['pointerdown', 'touchmove', 'keydown', 'scroll'].forEach(ev => document.addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true }));
-setInterval(() => {
-  if (document.visibilityState !== 'visible' || Date.now() - lastTouch > 120000) return;
-  update(s => { s.mins = s.mins || {}; const d = today(); s.mins[d] = Math.round(((s.mins[d] || 0) + 0.5) * 10) / 10; });
-}, 30000);
+// Practice minutes (js/minutes.js): only real touches and keys count, never scrolling or redraws the app does itself.
+let unsaved = 0;
+const practice = mn.meter(ms => { unsaved += ms; if (unsaved >= 5000) saveMinutes(); });
+const pageNow = el => { const a = location.hash.replace(/^#\/?/, '').split(/[\/#]/)[0]; return a || (el?.id === 'hw' ? 'write' : 'home'); };
+function saveMinutes(closing = false) {
+  if (!unsaved) return;
+  const d = today(), was = mn.dayMins(S(), d).done, add = unsaved / 60000; unsaved = 0;
+  (closing ? st.patch : update)(s => { s.prac = { ...(s.prac || {}), [d]: Math.round(((s.prac?.[d] || 0) + add) * 1000) / 1000 }; });
+  const now = mn.dayMins(S(), d);
+  if (now.done && !was) toast(`🎯 ${now.goal} min aujourd'hui : objectif atteint !`);
+}
+['pointerdown', 'touchmove', 'wheel', 'keydown', 'input'].forEach(ev => document.addEventListener(ev, e => practice.touch(pageNow(e.target)), { passive: true, capture: true }));
+window.addEventListener('hashchange', () => { saveMinutes(); practice.open(pageNow()); }); // registered before route(), so the page drawn next is up to date
+document.addEventListener('visibilitychange', () => { practice.stop(); saveMinutes(true); });
+window.addEventListener('pagehide', () => { practice.stop(); saveMinutes(true); });
+practice.open(pageNow());
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && sessionStorage.clipOut) { sessionStorage.clipMs = Date.now() - sessionStorage.clipOut; delete sessionStorage.clipOut; }
+});
 
 // English subtitles under the app's French, fading as your level goes up.
 const glossCfg = () => ({ mode: S().settings.gloss || 'auto', lvl: gloss.levelNum(st.currentCefr()) });
@@ -229,13 +245,26 @@ function levelBar(L) {
 }
 function trendTiles(T = prog.trends()) {
   const tile = (v, l, d, unit) => `<div><b>${v}</b>${delta(d, unit)}<span>${l}</span></div>`;
-  return `<div class="trends">${tile(T.pct === null ? '–' : T.pct + ' %', 'bonnes réponses', T.pct === null || T.pct0 === null ? null : T.pct - T.pct0, ' pts')}${tile(T.n, 'réponses', T.n0 ? T.n - T.n0 : null)}${tile(T.mins, 'minutes', T.mins0 ? T.mins - T.mins0 : null)}</div>`;
+  return `<div class="trends">${tile(T.pct === null ? '–' : T.pct + ' %', 'bonnes réponses', T.pct === null || T.pct0 === null ? null : T.pct - T.pct0, ' pts')}${tile(T.n, 'réponses', T.n0 ? T.n - T.n0 : null)}${tile(T.mins, 'minutes', T.mins0 && T.sameCount ? T.mins - T.mins0 : null)}</div>`;
+}
+// Today's practice minutes against the daily goal.
+function minRing() {
+  const t = mn.dayMins(S(), today()), c = 2 * Math.PI * 26;
+  return `<a href="#/me" class="minring" id="minring" aria-label="${t.min} minutes sur ${t.goal} aujourd'hui"><svg viewBox="0 0 64 64" width="66" height="66" aria-hidden="true"><circle cx="32" cy="32" r="26" fill="none" stroke="#EFE6D8" stroke-width="7"/>${t.pct ? `<circle cx="32" cy="32" r="26" fill="none" stroke="${t.done ? '#5FA273' : '#E8954A'}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${c * (t.done ? 100 : Math.min(t.pct, 90)) / 100} ${c}" transform="rotate(-90 32 32)"/>` : ''}<text x="32" y="39" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-size="20" font-weight="700" fill="#25304B">${t.min}</text></svg><span>${t.done ? '✓ ' : 'sur '}${t.goal} min</span></a>`;
+}
+function minutesCard(s) {
+  const t = mn.dayMins(s, today()), hit = st.weekDays().filter(x => mn.dayMins(s, x.k).done).length;
+  return `<div class="card" id="mincard"><div class="row between"><b>⏱ Aujourd'hui</b><label class="row small" style="gap:8px"><span>Objectif</span><select id="mingoal" style="width:auto;padding:8px 12px">${mn.MIN_GOALS.map(g => `<option value="${g}" ${g === t.goal ? 'selected' : ''}>${g} min</option>`).join('')}</select></label></div>
+    <div class="big-fr" style="margin:6px 0 8px">${t.min} min <span class="small muted">sur ${t.goal}</span></div>
+    <div class="lvlbar"><div class="track"><i style="width:${t.pct}%;background:${t.done ? '#5FA273' : '#E8954A'}"></i></div></div>
+    <p class="small muted" style="margin:8px 0 0" data-nogloss>Meta cumplida <b>${hit}</b> de los últimos 7 días. Solo cuenta mientras practicas: si dejas la app abierta, bloqueas el teléfono o te vas a media lección, se detiene.</p></div>`;
 }
 function streakCard() {
   const k = prog.streak(), week = st.weekDays(), any = k.best > 0;
-  const say = k.doneToday ? (k.n >= k.best && k.n > 2 ? "C'est ton record. À demain !" : "C'est fait pour aujourd'hui. À demain !") : k.n ? "Fais 2 minutes aujourd'hui pour la garder." : any ? 'On repart : 2 minutes et ta série commence.' : '2 minutes et ta série commence.';
+  const t = mn.dayMins(S(), today()), left = t.goal - t.min;
+  const say = k.doneToday && !t.done ? `Série gardée. Encore ${left} min pour ton objectif.` : k.doneToday ? (k.n >= k.best && k.n > 2 ? "C'est ton record. À demain !" : "C'est fait pour aujourd'hui. À demain !") : k.n ? "Fais 2 minutes aujourd'hui pour la garder." : any ? 'On repart : 2 minutes et ta série commence.' : '2 minutes et ta série commence.';
   return `<div class="card streak ${k.doneToday ? 'lit' : ''}" id="streak">
-    <div class="row"><span class="flame">${k.n ? '🔥' : '✨'}</span><div style="flex:1"><div class="big-fr">${k.n ? jours(k.n) + (k.n > 1 ? ' de suite' : '') : 'Ta série'}</div><div class="small muted">${say}</div></div>${any ? `<span class="small muted" style="text-align:right">record<br><b>${k.best}</b></span>` : ''}</div>
+    <div class="row"><span class="flame">${k.n ? '🔥' : '✨'}</span><div style="flex:1"><div class="big-fr">${k.n ? jours(k.n) + (k.n > 1 ? ' de suite' : '') : 'Ta série'}</div><div class="small muted">${say}</div></div>${minRing()}</div>
     <div class="week">${week.map((x, i) => `<div class="d">${'DLMMJVS'[x.d.getDay()]}<div class="dot ${x.n ? 'done' : ''} ${i === 6 ? 'today' : ''}">${x.n ? '✓' : ''}</div></div>`).join('')}</div>
     <a href="#/me" class="plain">${levelBar(prog.level())}${trendTiles()}<div class="small muted" style="margin-top:6px">7 derniers jours, comparés aux 7 d'avant</div></a></div>`;
 }
@@ -372,6 +401,7 @@ function viewSession(mins, only) {
         <h1>Bravo <em class="fancy">!</em></h1>
         <p class="muted">${items.length} activités · ${msg}</p>
         ${(k => k.n ? `<p class="endstreak">🔥 ${jours(k.n)}${k.n > 1 ? ' de suite' : ''}</p>` : '')(prog.streak())}
+        ${(t => `<p class="endmin">⏱ ${t.done ? `${t.min} min aujourd'hui ✓` : `${t.min} min sur ${t.goal} aujourd'hui`}</p>`)((saveMinutes(), mn.dayMins(S(), today())))}
         <div style="margin:22px auto">${ring(Math.round(score / items.length * 100), 110)}</div>
         <div class="stack" style="max-width:300px;margin:0 auto">
           <button class="btn block" id="again">Encore ${mins} min</button>
@@ -877,10 +907,12 @@ function viewEcoute() {
       <div class="row" style="margin-top:8px"><input type="text" id="topic" placeholder="ex : la bouffe, le foot, Paris"><button class="btn bleu" id="tsearch">→</button></div>
       <p class="small muted" style="margin:6px 0 0" data-nogloss>Busca en YouTube videos en francés de menos de 4 minutos.</p></div>
     ${Object.keys(s.ecoute || {}).length ? `<p class="small muted" style="text-align:center">${Object.keys(s.ecoute).length} écoute${Object.keys(s.ecoute).length > 1 ? 's' : ''} au total</p>` : ''}`, 'lessons');
+  $('#open').onclick = () => { sessionStorage.clipOut = Date.now(); };
+  // Back from the clip: remember how long it was, and count it once there's a note to show for it.
   const save = () => {
     const gist = $('#gist').value.trim(), words = $('#words').value.trim();
     update(x => { x.ecoute = x.ecoute || {}; x.ecoute[today()] = { src: src.id, gist, words }; });
-    if (!log.gist && !log.words && (gist || words)) st.tick(2);
+    if (!log.gist && !log.words && (gist || words)) { st.tick(2); const ms = Math.min(mn.CLIP_MAX, +sessionStorage.clipMs || 0); if (ms) { unsaved += ms; saveMinutes(); } delete sessionStorage.clipMs; }
     return gist;
   };
   $('#save').onclick = () => { save(); toast('Enregistré'); };
@@ -1796,7 +1828,7 @@ function answersCard() {
     ${rows ? `<div class="small muted" style="margin:14px 0 6px">Cette semaine, par exercice :</div><div>${rows}</div>` : '<p class="small muted">Rien encore cette semaine.</p>'}</div>`;
 }
 function progressCard(s) {
-  const mins = weekly(Object.entries(s.mins || {}).map(([d, v]) => [new Date(d + 'T12:00').getTime(), v]));
+  const mins = weekly(Object.entries(mn.allMins(s)).map(([d, v]) => [new Date(d + 'T12:00').getTime(), v]));
   const words = weekly(Object.values(s.cards).filter(c => c.kind !== 'fix').map(c => [c.added || Date.now(), 1]));
   const D = 864e5, now = Date.now();
   const tagCount = (from, to) => { const m = {}; s.mistakes.filter(x => x.date >= from && x.date < to).forEach(x => { m[x.tag] = (m[x.tag] || 0) + 1; }); return m; };
@@ -1866,6 +1898,7 @@ function viewMe() {
     <div class="row between"><div class="tricolore"></div><a href="#/settings" class="icon-btn" aria-label="Réglages" style="margin-top:-14px">${I.gear}</a></div>
     <h1>Moi</h1>
     ${levelCard(s)}
+    ${minutesCard(s)}
     <div class="card"><div class="row between"><b>🔥 Ta série</b><span class="small muted">record : ${jours(prog.streak().best)}</span></div><div class="big-fr" style="margin:6px 0 10px">${jours(prog.streak().n)}</div>${trendTiles()}<div class="small muted" style="margin-top:6px">7 derniers jours, comparés aux 7 d'avant</div></div>
     <div class="grid2" style="margin:0 0 14px">
       <div class="card flat tint-peche" style="margin:0"><div class="tiny">Cartes</div><div class="big-fr">${Object.keys(s.cards).length}</div></div>
@@ -1892,6 +1925,7 @@ function viewMe() {
         <div class="card flat tint-rose" style="margin:0;padding:10px"><div class="tiny">Erreurs</div><div class="big-fr">${d.fix}</div></div></div>
       <p class="small muted" style="margin:10px 0 0">${d.due} à revoir · ${d.solid} solides (3 sem.+) · ${s.journal.length} brouillons · ${s.convos.length} conversations</p>`)(st.deckStats())}</div>
   `, 'me');
+  $('#mingoal').onchange = e => { update(x => { x.settings.minGoal = +e.target.value; }); inPlace(viewMe); };
   $('#goal').onchange = e => { update(x => { x.settings.goal = e.target.value; }); viewMe(); };
   bindCharts();
 }

@@ -35,6 +35,13 @@ function load() {
 export const S = () => state;
 export function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
 export function update(fn) { fn(state); save(); }
+// Change only what `fn` touches, here and in the stored copy, without writing the rest of this page's state over it.
+// For saves while the page is closing: another window may have stored something newer.
+export function patch(fn) {
+  fn(state);
+  try { const raw = JSON.parse(localStorage.getItem(KEY)); if (raw) { fn(raw); localStorage.setItem(KEY, JSON.stringify(raw)); return; } } catch {}
+  save();
+}
 export function resetAll() { state = fresh(); save(); }
 export function exportJSON() { return JSON.stringify(state, null, 1); }
 export function importJSON(txt) { const d = JSON.parse(txt); state = { ...fresh(), ...d }; save(); }

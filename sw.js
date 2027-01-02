@@ -1,6 +1,6 @@
 // Offline cache + push notifications. Bump VERSION on every deploy.
-const VERSION = 'pote-v2.5.1';
-const CORE = ['./', 'index.html', 'styles.css?v=31', 'manifest.webmanifest', 'js/app.js?v=31', 'js/content.js', 'js/store.js', 'js/progress.js', 'js/ai.js', 'js/speech.js', 'js/config.js', 'js/guide.js', 'js/gloss.js', 'js/verbs.js', 'js/petits.js', 'js/reel.js', 'js/dialogues.js', 'js/ecoute.js', 'js/notif.js', 'js/daily.js', 'js/wordhour.js', 'js/bases.js',
+const VERSION = 'pote-v2.6.0';
+const CORE = ['./', 'index.html', 'styles.css?v=32', 'manifest.webmanifest', 'js/app.js?v=32', 'js/content.js', 'js/store.js', 'js/progress.js', 'js/minutes.js', 'js/ai.js', 'js/speech.js', 'js/config.js', 'js/guide.js', 'js/gloss.js', 'js/verbs.js', 'js/petits.js', 'js/reel.js', 'js/dialogues.js', 'js/ecoute.js', 'js/notif.js', 'js/daily.js', 'js/wordhour.js', 'js/bases.js',
   'vendor/anthropic-sdk.mjs', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

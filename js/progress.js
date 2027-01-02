@@ -1,5 +1,6 @@
 // Streak, level bar and trends for Aujourd'hui and Moi. No DOM here.
 import { S, today, currentCefr } from './store.js';
+import { allMins } from './minutes.js';
 
 const DAY = 864e5;
 export const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
@@ -52,8 +53,10 @@ export const history = (n = 8) => measured().slice(-n);
 export function trends() {
   const s = S(), now = Date.now(), sum = (m, a, b) => { let t = 0; for (let k = a; k < b; k++) t += (m || {})[dayKey(k)] || 0; return t; };
   const ans = (from, to) => { const x = (s.answers || []).filter(a => a.t > now - from * DAY && a.t <= now - to * DAY); return { n: x.length, pct: x.length >= 10 ? Math.round(x.filter(a => a.ok).length / x.length * 100) : null }; };
+  // Minutes are counted more strictly since v2.6: no ↑↓ while the two weeks mix both ways of counting.
+  const all = allMins(s), since = Object.keys(s.prac || {}).sort()[0], sameCount = !since || since <= dayKey(13);
   const a1 = ans(7, 0), a0 = ans(14, 7), days = (a, b) => { let t = 0; for (let k = a; k < b; k++) if ((s.days || {})[dayKey(k)] > 0) t++; return t; };
-  return { pct: a1.pct, pct0: a0.pct, n: a1.n, n0: a0.n, mins: Math.round(sum(s.mins, 0, 7)), mins0: Math.round(sum(s.mins, 7, 14)), days: days(0, 7), days0: days(7, 14) };
+  return { pct: a1.pct, pct0: a0.pct, n: a1.n, n0: a0.n, mins: Math.round(sum(all, 0, 7)), mins0: Math.round(sum(all, 7, 14)), sameCount, days: days(0, 7), days0: days(7, 14) };
 }
 // Each skill in the last quiz against the one before.
 export function skills() {

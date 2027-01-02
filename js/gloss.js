@@ -19,7 +19,7 @@ const T = {
   'Nouveau ici ?': ["¿Eres nuevo?", 1], '2 minutes pour comprendre comment tirer le max de Pote.': ["2 minutos para aprender a sacarle todo el jugo a Pote.", 3],
   'Lire le guide': ["Leer la guía", 1], "Fais 2 minutes aujourd'hui pour la garder.": ["Haz 2 minutos hoy para no perderla.", 3], "C'est fait pour aujourd'hui. À demain !": ["Listo por hoy. ¡Hasta mañana!", 2],
   "C'est ton record. À demain !": ["Es tu récord. ¡Hasta mañana!", 2], 'On repart : 2 minutes et ta série commence.': ["Volvemos a empezar: 2 minutos y arranca tu racha.", 3], '2 minutes et ta série commence.': ["2 minutos y arranca tu racha.", 3],
-  'Ta série': ["Tu racha", 2], 'bonnes réponses': ["aciertos", 2], "7 derniers jours, comparés aux 7 d'avant": ["Últimos 7 días, comparados con los 7 anteriores", 3], 'Ton objectif': ["Tu meta", 2], 'Mesurer mon niveau': ["Medir mi nivel", 2],
+  'Objectif': ["Meta", 2], 'Ta série': ["Tu racha", 2], 'bonnes réponses': ["aciertos", 2], "7 derniers jours, comparés aux 7 d'avant": ["Últimos 7 días, comparados con los 7 anteriores", 3], 'Ton objectif': ["Tu meta", 2], 'Mesurer mon niveau': ["Medir mi nivel", 2],
   '✓ dans ton deck': ["en tu mazo", 2], 'dans ton deck': ["en tu mazo", 2], 'Ajouter à mon deck': ["Agregar a mi mazo", 2],
   'Mode hors ligne': ["Modo sin conexión", 2], 'Hors ligne': ["Sin conexión", 2], 'Plus de crédits API': ["Sin créditos de API", 2],
   'Ta clé API a expiré': ["Tu clave API expiró", 2], 'Ta clé API ne marche plus': ["Tu clave API dejó de funcionar", 2],
@@ -99,7 +99,7 @@ const T = {
 };
 const RX = [
   [/^Ouvrir \((.*)\)$/, 'Abrir ($1)', 1],
-  [/^Encore (\d+) min$/, 'Otros $1 min', 1], [/^(\d+) phrases toutes faites$/, '$1 frases hechas', 2], [/^(\d+) cartes$/, '$1 tarjetas', 1],
+  [/^Encore (\d+) min$/, 'Otros $1 min', 1], [/^Série gardée\. Encore (\d+) min pour ton objectif\.$/, 'Racha a salvo. Te faltan $1 min para tu meta.', 3], [/^(\d+) phrases toutes faites$/, '$1 frases hechas', 2], [/^(\d+) cartes$/, '$1 tarjetas', 1],
 [/^(\d+) expressions$/, '$1 expresiones', 1], [/^Salut(.*)$/, 'Hola$1', 1],
   [/^(\d+) à revoir maintenant/, '$1 por repasar ahora', 2], [/^prochain dans (\d+) j$/, 'la próxima en $1 días', 2],
 ];

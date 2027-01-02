@@ -359,3 +359,7 @@ body.sheet-open main { padding-bottom: 200px; }
 .trends small.up, .skills small.up { color: var(--sauge-ink); } .trends small.down, .skills small.down { color: #A2404F; }
 .skills { margin-top: 14px; } .skills > div { display: flex; align-items: baseline; padding: 5px 0; font-size: 14px; } .skills span { flex: 1; } .skills small { min-width: 52px; text-align: right; }
 .endstreak { font-family: var(--serif); font-size: 22px; font-weight: 600; margin: 10px 0 0; }
+
+/* daily minutes */
+.minring { display: flex; flex-direction: column; align-items: center; color: inherit; text-decoration: none; margin: -4px -4px 0 0; } .minring span { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-top: 1px; white-space: nowrap; }
+.endmin { font-weight: 600; margin: 4px 0 0; }
